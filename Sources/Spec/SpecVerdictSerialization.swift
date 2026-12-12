@@ -49,8 +49,9 @@ public extension SpecVerdict {
     /// divergence which declarations rejected it (`rejectedBy`), so the report names the author's
     /// own tripwire instead of offering a wider line. Version 9 added the exploration's settle
     /// schedules (`settleSchedulesPerOrdering`, `settledOrderingsExplored`), which an earlier artifact
-    /// never ran and would otherwise read as having run one each.
-    static let supportedSchemaVersion = 9
+    /// never ran and would otherwise read as having run one each. Version 10 records an output
+    /// spread's gates as structured conditions, a seam reading or an earlier op, instead of strings.
+    static let supportedSchemaVersion = 10
 
     static func canonicalEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()

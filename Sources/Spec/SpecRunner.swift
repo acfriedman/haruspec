@@ -111,7 +111,10 @@ extension Spec {
         candidate: (SeamContext) -> S,
         declaring intent: Intent
     ) async -> LiveSweep {
-        var swept = LiveSweep(intent: IntentSweep(intent: intent), outputs: OutputTally(comparison: comparison))
+        var swept = LiveSweep(
+            intent: IntentSweep(intent: intent),
+            outputs: OutputTally(comparison: comparison, subject: Self.boundaryName)
+        )
         for (order, cassette) in plan.runs() {
             let run = await compare(
                 make: baseline,

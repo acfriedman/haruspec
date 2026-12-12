@@ -280,7 +280,7 @@ extension Spec {
         // The plan's first probe is its golden run, which calls every op and so says nothing about
         // what the explored runs reached.
         let goldenProbe = plan.probes.first
-        var outputs = OutputTally(comparison: comparison)
+        var outputs = OutputTally(comparison: comparison, subject: Self.boundaryName)
         for probe in surface.replayable {
             let run = await replayed(probe, into: build, surface: surface, declaring: intent)
             sweep.observe(run, ordering: probe.ordering, inputs: probe.cassette)
