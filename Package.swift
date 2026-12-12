@@ -108,7 +108,11 @@ let package = Package(
             // The capture-completeness audit runs inside a verification (see SpecAudit.swift), so the
             // Spec layer links it; the dependency points down the stack, and Audit stays Core-free.
             "HaruspecAudit"
-        ], path: "Sources/Spec"),
+        ], path: "Sources/Spec", swiftSettings: [
+            // A check runs in its caller's isolation rather than on the global executor, so a test
+            // can hand it a stored, non-Sendable subject without sending it anywhere (haruspec#40).
+            .enableUpcomingFeature("NonisolatedNonsendingByDefault")
+        ]),
 
         // Capture resources for persistence-bearing subjects (the seamed managed-object context).
         // Depends on the Spec layer for `SeamContext`/`Variation`. NOT its own product: a second
@@ -197,6 +201,10 @@ let package = Package(
 
         // Consumer's-eye view: depends on ONLY the umbrella, so it fails to compile if a single
         // `import Haruspec` doesn't surface the macros, capture, seams, and Spec DSL.
-        .testTarget(name: "HaruspecTests", dependencies: ["Haruspec"])
+        // It also builds with Approachable Concurrency's `NonisolatedNonsendingByDefault`, the setting a
+        // new Xcode project turns on, so the README's stored-subject suite stays compilable there.
+        .testTarget(name: "HaruspecTests", dependencies: ["Haruspec"], swiftSettings: [
+            .enableUpcomingFeature("NonisolatedNonsendingByDefault")
+        ])
     ]
 )
