@@ -54,6 +54,9 @@ public struct SpecVerdict: Codable, Sendable {
     /// Where each declared change was first observed, one entry per declaration the sweep saw hold
     /// — the disclosure a green-by-declaration verdict owes. Empty in parity mode.
     public internal(set) var intentObservations: [IntentObservation]
+    /// What each declared op answered across the explored runs, measured on the baseline. `nil` where
+    /// it was not measured, as on an artifact written before the field existed.
+    public internal(set) var outputs: OutputSpread?
 
     public init(
         schemaVersion: Int = SpecVerdict.supportedSchemaVersion,
@@ -67,7 +70,8 @@ public struct SpecVerdict: Codable, Sendable {
         stability: Stability = .singleRun,
         acceptedBlindSpots: [String]? = nil,
         failingCases: FailingCases? = nil,
-        intentObservations: [IntentObservation] = []
+        intentObservations: [IntentObservation] = [],
+        outputs: OutputSpread? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.result = result
@@ -81,6 +85,7 @@ public struct SpecVerdict: Codable, Sendable {
         self.acceptedBlindSpots = acceptedBlindSpots
         self.failingCases = failingCases
         self.intentObservations = intentObservations
+        self.outputs = outputs
     }
 
     /// The resolved verdict, with stability applied above coverage: disagreeing replays flip *any*

@@ -277,50 +277,76 @@ extension Spec {
         // A red does not stop the sweep (`RedCases`): every failing case is kept, the richest is
         // reported, and the offer is derived from all of them.
         var reds = RedCases<ReplayedRun>()
+        // The plan's first probe is its golden run, which calls every op and so says nothing about
+        // what the explored runs reached.
+        let goldenProbe = plan.probes.first
+        var outputs = OutputTally(comparison: comparison)
         for probe in surface.replayable {
-            let replay = Cassette(replaying: probe.cassette)
-            let current = await capture(
-                make: build,
-                order: probe.ordering.compactMap { surface.opsByLabel[$0] },
-                cassette: replay
-            )
-            let evidence = ProbeEvidence(
-                inputs: probe.cassette.tracks,
-                baseline: probe.golden,
-                candidate: current,
-                comparison: comparison
-            )
-            let diff = BehavioralDiff.compare(
-                baseline: probe.golden,
-                candidate: current,
-                comparison: comparison
-            )
-            .classified(against: intent, evidence: evidence)
-            let run = ProbeComparison(diff: diff, candidateReplay: replay, evidence: evidence)
+            let run = await replayed(probe, into: build, surface: surface, declaring: intent)
             sweep.observe(run, ordering: probe.ordering, inputs: probe.cassette)
-            replays.append(replay)
-            if representative == nil {
-                representative = diff
+            if probe.ordering != goldenProbe?.ordering || probe.cassette != goldenProbe?.cassette {
+                outputs.observe(run, ordering: operationLabels(probe.ordering))
             }
-            reds.observe(ReplayedRun(probe: probe, replay: replay, diff: diff))
+            replays.append(run.candidateReplay)
+            if representative == nil {
+                representative = run.diff
+            }
+            reds.observe(ReplayedRun(probe: probe, replay: run.candidateReplay, diff: run.diff))
         }
 
-        if let reported = reds.reported {
-            return divergedReplayVerdict(
+        var verdict = if let reported = reds.reported {
+            divergedReplayVerdict(
                 reported,
                 surface: surface,
                 failingCases: reds.cases,
                 observations: sweep.observations
             )
+        } else {
+            heldReplayVerdict(
+                diff: sweep.settle(representative ?? emptyDiff(golden: plan.specName).classified(against: intent)),
+                replays: replays,
+                surface: surface,
+                plan: plan,
+                observations: sweep.observations
+            )
         }
+        verdict.outputs = outputs.spread(declared: surface.planOps)
+        return verdict
+    }
 
-        return heldReplayVerdict(
-            diff: sweep.settle(representative ?? emptyDiff(golden: plan.specName).classified(against: intent)),
-            replays: replays,
-            surface: surface,
-            plan: plan,
-            observations: sweep.observations
+    /// Returns one probe replayed into the current build and compared with its golden trace.
+    ///
+    /// - Parameters:
+    ///   - probe: A replayable probe of the plan.
+    ///   - build: Builds a fresh current-build system per capture.
+    ///   - surface: The plan's resolved view for this replay pass.
+    ///   - intent: The deltas the change is meant to produce; `.none` asks for parity.
+    /// - Returns: The diff, classified against `intent`, with the cassette the current build consumed
+    ///   and the reads it took.
+    private func replayed(
+        _ probe: SpecProbe,
+        into build: (SeamContext) -> S,
+        surface: ReplaySurface<S>,
+        declaring intent: Intent
+    ) async -> ProbeComparison {
+        let replay = Cassette(replaying: probe.cassette)
+        replay.attributeReads { TraceContext.activeOp }
+        let current = await capture(
+            make: build,
+            order: probe.ordering.compactMap { surface.opsByLabel[$0] },
+            cassette: replay
         )
+        let evidence = ProbeEvidence(
+            inputs: probe.cassette.tracks,
+            baseline: probe.golden,
+            candidate: current,
+            comparison: comparison
+        )
+        let diff = BehavioralDiff.compare(baseline: probe.golden, candidate: current, comparison: comparison)
+            .classified(against: intent, evidence: evidence)
+        // The golden trace is the base build's; the reads are the current build's, which on a green
+        // replay read exactly what the base build did.
+        return ProbeComparison(diff: diff, candidateReplay: replay, evidence: evidence, reads: replay.attributedReads)
     }
 
     /// Returns the red exit's verdict: pins the reported failing case — the richest of the sweep — and

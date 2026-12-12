@@ -132,6 +132,9 @@ extension SpecVerdict {
         if let properties = qualification.observedProperties {
             entries.append((label: "properties", value: properties))
         }
+        if let outputs {
+            entries.append((label: "outputs", value: outputs.summaryEntry))
+        }
         entries.append((label: "NOT seen", value: blindSpotEntry))
         entries.append((label: "stability", value: stabilityEntry))
         return entries

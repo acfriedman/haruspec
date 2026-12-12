@@ -35,6 +35,9 @@ public final class Cassette: @unchecked Sendable {
     private var bindingCursors: [String: Int] = [:]
     /// Reads per seam, bound or drawn: what coverage counts as exercised.
     private var reads: [String: Int] = [:]
+    /// Names the op a read happens under, once ``attributeReads(to:)`` sets it; `nil` logs nothing.
+    private var attribution: (@Sendable () -> OpIdentity?)?
+    private var readLog: [AttributedRead] = []
 
     /// A fresh recording cassette.
     public init() {
@@ -98,6 +101,21 @@ public final class Cassette: @unchecked Sendable {
     /// - Returns: The value this read is answered with.
     public func step(seam: String, qualifier: String? = nil, live: () -> CanonicalValue) -> CanonicalValue {
         lock.lock(); defer { lock.unlock() }
+        let value = stepLocked(seam: seam, qualifier: qualifier, live: live)
+        if let attribution {
+            readLog.append(AttributedRead(seam: seam, value: value, op: attribution()))
+        }
+        return value
+    }
+
+    /// Answers one read with the lock held; see ``step(seam:qualifier:live:)``.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam id.
+    ///   - qualifier: The reading call's rendered arguments; `nil` for an unqualified read.
+    ///   - live: The real dependency, run on a recording or a miss.
+    /// - Returns: The value this read is answered with.
+    private func stepLocked(seam: String, qualifier: String?, live: () -> CanonicalValue) -> CanonicalValue {
         reads[seam, default: 0] += 1
         let key = qualifier.map { SeamKey.qualified(seam, $0) }
         if mode == .replay, let key, let bound = bindings[key], bindingCursors[key, default: 0] < bound.count {
@@ -123,6 +141,21 @@ public final class Cassette: @unchecked Sendable {
             bindingCursors[key, default: 0] += 1
         }
         return value
+    }
+
+    /// Logs every later read with the op it happens under, so a run's outputs can be traced back to
+    /// the readings that produced them.
+    ///
+    /// - Parameter currentOp: Names the op in effect at a read; `nil` from it logs the read under no op.
+    public func attributeReads(to currentOp: @escaping @Sendable () -> OpIdentity?) {
+        lock.lock(); defer { lock.unlock() }
+        attribution = currentOp
+    }
+
+    /// The reads logged since ``attributeReads(to:)``, in read order; empty when it was never called.
+    public var attributedReads: [AttributedRead] {
+        lock.lock(); defer { lock.unlock() }
+        return readLog
     }
 
     /// Returns a serializable snapshot of the cassette.
@@ -263,6 +296,21 @@ public extension Cassette {
 }
 
 // MARK: - Serialization (same JSON-bundle discipline as a Trace)
+
+/// One seam reading and the op it was read under.
+public struct AttributedRead: Sendable, Equatable {
+    public let seam: String
+    public let value: CanonicalValue
+    /// The declared op in effect at the read; `nil` for a read outside every op, such as while the
+    /// system is built.
+    public let op: OpIdentity?
+
+    public init(seam: String, value: CanonicalValue, op: OpIdentity?) {
+        self.seam = seam
+        self.value = value
+        self.op = op
+    }
+}
 
 /// The on-disk form of a cassette: seam id → ordered recorded values, and the values a run bound to
 /// its calls' arguments.

@@ -10,6 +10,9 @@ struct ProbeComparison {
     var diff: TraceDiff
     let candidateReplay: Cassette
     let evidence: ProbeEvidence
+    /// The seam reads the run took, each with the op it was read under: the baseline's in a live
+    /// comparison, the current build's in a replay.
+    var reads: [AttributedRead] = []
 }
 
 /// The golden template, the baseline that recorded it, and everything resolved off it.
@@ -57,33 +60,18 @@ extension Spec {
         let surface = await goldenSurface(baseline: baseline)
         let (golden, plan, qualification) = (surface.golden, surface.plan, surface.qualification)
 
-        // Sweep-wide intent facts (disclosure + unobserved intersection) — see `IntentSweep`.
-        var sweep = IntentSweep(intent: intent)
-        var reds = RedCases<DivergedRun>()
-        for (order, cassette) in plan.runs() {
-            let run = await compare(
-                make: baseline,
-                candidate: candidate,
-                order: order,
-                cassette: cassette,
-                declaring: intent
-            )
-            sweep.observe(run, ordering: order.map(\.label), inputs: cassette)
-            reds.observe(
-                DivergedRun(diff: run.diff, candidateReplay: run.candidateReplay, order: order, cassette: cassette),
-                ordering: order.map(\.label),
-                inputs: cassette,
-                diff: run.diff
-            )
-        }
-        if let reported = reds.reported {
-            return await divergedLiveVerdict(
+        var swept = await sweep(plan, baseline: baseline, candidate: candidate, declaring: intent)
+        let spread = swept.outputs.spread(declared: operations.map(\.label))
+        if let reported = swept.reds.reported {
+            var verdict = await divergedLiveVerdict(
                 run: reported,
-                failingCases: reds.cases,
+                failingCases: swept.reds.cases,
                 candidate: candidate,
                 surface: surface,
                 declaring: intent
             )
+            verdict.outputs = spread
+            return verdict
         }
         // Held across the whole explored surface: the swept seams earn domain-coverage credit.
         var representative = await compare(
@@ -93,8 +81,8 @@ extension Spec {
             cassette: golden,
             declaring: intent
         )
-        sweep.observe(representative, ordering: operations.map(\.label), inputs: golden)
-        representative.diff = sweep.settle(representative.diff)
+        swept.intent.observe(representative, ordering: operations.map(\.label), inputs: golden)
+        representative.diff = swept.intent.settle(representative.diff)
         let coverage = plannedCoverage(replay: representative.candidateReplay, domainHeld: true, plan: plan)
         return SpecVerdict(
             result: VerificationResult(diff: representative.diff, coverage: coverage),
@@ -103,8 +91,45 @@ extension Spec {
             counterexample: nil,
             exploration: plan.exploration,
             qualification: qualification,
-            intentObservations: sweep.observations
+            intentObservations: swept.intent.observations,
+            outputs: spread
         )
+    }
+
+    /// Returns every explored run of `plan` compared, gathered for the verdict. A divergence does not
+    /// stop the sweep.
+    ///
+    /// - Parameters:
+    ///   - plan: The explored surface.
+    ///   - baseline: Builds a fresh baseline per capture.
+    ///   - candidate: Builds a fresh candidate per capture.
+    ///   - intent: The deltas the candidate is meant to produce.
+    /// - Returns: The intent facts, the failing cases, and the baseline's per-op answers.
+    private func sweep(
+        _ plan: ExplorationPlan<S>,
+        baseline: (SeamContext) -> S,
+        candidate: (SeamContext) -> S,
+        declaring intent: Intent
+    ) async -> LiveSweep {
+        var swept = LiveSweep(intent: IntentSweep(intent: intent), outputs: OutputTally(comparison: comparison))
+        for (order, cassette) in plan.runs() {
+            let run = await compare(
+                make: baseline,
+                candidate: candidate,
+                order: order,
+                cassette: cassette,
+                declaring: intent
+            )
+            swept.intent.observe(run, ordering: order.map(\.label), inputs: cassette)
+            swept.outputs.observe(run, ordering: order.filter { $0.settle == nil }.map(\.label))
+            swept.reds.observe(
+                DivergedRun(diff: run.diff, candidateReplay: run.candidateReplay, order: order, cassette: cassette),
+                ordering: order.map(\.label),
+                inputs: cassette,
+                diff: run.diff
+            )
+        }
+        return swept
     }
 
     /// Returns the red exit of the live sweep, unstable when the baseline disagrees with itself
@@ -158,6 +183,14 @@ extension Spec {
             stability: stability,
             failingCases: failingCases
         )
+    }
+
+    /// What the live sweep gathered across its explored runs.
+    private struct LiveSweep {
+        /// Sweep-wide intent facts (disclosure and the unobserved intersection); see `IntentSweep`.
+        var intent: IntentSweep
+        var reds = RedCases<DivergedRun>()
+        var outputs: OutputTally
     }
 
     /// A failing comparison of the live sweep, with everything the diverged exit needs to pin it.
@@ -368,6 +401,7 @@ extension Spec {
         declaring intent: Intent
     ) async -> ProbeComparison {
         let baselineReplay = Cassette(replaying: cassette)
+        baselineReplay.attributeReads { TraceContext.activeOp }
         let baseline = await capture(make: make, order: order, cassette: baselineReplay)
         // The candidate is answered as the baseline was, call by call, whatever order it asks in.
         let replay = Cassette(replaying: baselineReplay.snapshot())
@@ -384,6 +418,11 @@ extension Spec {
             comparison: comparison
         )
         .classified(against: intent, evidence: evidence)
-        return ProbeComparison(diff: diff, candidateReplay: replay, evidence: evidence)
+        return ProbeComparison(
+            diff: diff,
+            candidateReplay: replay,
+            evidence: evidence,
+            reads: baselineReplay.attributedReads
+        )
     }
 }
