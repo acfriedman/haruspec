@@ -86,6 +86,9 @@ public struct DerivedArgument {
         /// Whether contributions are a generated model's type-scoped fields (merged fill-if-vacant)
         /// rather than an op-scoped scalar key (merged trap-on-collision).
         let isGenerated: Bool
+        /// Makes this resolution's `.optional(_:)` twin, for an optional parameter; `nil` for a
+        /// generated model, which has no optional form.
+        let optionalized: (() -> Resolution)?
     }
 
     let name: String
@@ -133,9 +136,12 @@ public struct DerivedArgument {
     private static func magnitudeInt(_ name: String, over span: ClosedRange<Int64>) -> DerivedArgument {
         // All widths read back as `Int` (the emitted conversion narrows), so one typeName — an
         // amendment's `.int(…)`/`.oneOf(Int)` domain replaces any width's default.
-        let domain = ArgumentDomain<Int>(domain: .intMagnitudes(span), name: name) { seams, seam in
-            Int(seams.int(seam, default: 0))
-        }
+        let domain = ArgumentDomain<Int>(
+            domain: .intMagnitudes(span),
+            name: name,
+            fallback: .int(0),
+            convert: CanonicalValue.asInt
+        )
         return DerivedArgument(name: name, typeName: "Int", resolution: domain.erased(), isDerivedDefault: true)
     }
 
@@ -147,10 +153,10 @@ public struct DerivedArgument {
         // Canonical golden value 0, not a span bound: the recorded path should read naturally.
         let domain = ArgumentDomain<Double>(
             domain: .doubleMagnitudes(SpecDefaults.derivedDoubleSpan),
-            name: name
-        ) { seams, seam in
-            seams.double(seam, default: 0)
-        }
+            name: name,
+            fallback: .double(0),
+            convert: CanonicalValue.asDouble
+        )
         return DerivedArgument(name: name, typeName: "Double", resolution: domain.erased(), isDerivedDefault: true)
     }
 
@@ -164,6 +170,30 @@ public struct DerivedArgument {
             typeName: "Bool",
             resolution: ArgumentDomain<Bool>.bool().named(name).erased(),
             isDerivedDefault: true
+        )
+    }
+
+    /// An optional parameter (`Int?`, `Bool?`, `String?`): `argument`'s domain with a missing value
+    /// added, so "the argument is missing" is tried without a sentinel.
+    ///
+    /// - Parameter argument: The argument as its non-optional type would derive, such as `.int("start")`.
+    /// - Returns: The argument typed `Optional<…>`, its domain ``SeamDomain/optional(_:)`` of
+    ///   `argument`'s, still a derived default when `argument` was one, and still pending when
+    ///   `argument` was.
+    /// - Precondition: `argument` is not a `.generated` model; an optional model traps.
+    public static func optional(_ argument: DerivedArgument) -> DerivedArgument {
+        DerivedArgument(
+            name: argument.name,
+            typeName: "Optional<\(argument.typeName)>",
+            resolution: argument.resolution.map { resolution in
+                guard let optionalized = resolution.optionalized else {
+                    preconditionFailure(
+                        "'\(argument.name): \(argument.typeName)?' is a generated model, which has no optional form"
+                    )
+                }
+                return optionalized()
+            },
+            isDerivedDefault: argument.isDerivedDefault
         )
     }
 
@@ -238,7 +268,8 @@ extension ArgumentDomain {
             contributions: { label, position in self.contributions(for: label, at: position) },
             maker: maker,
             read: { seams, label, position in self.read(seams, seam: self.key(for: label, at: position)) },
-            isGenerated: maker != nil
+            isGenerated: maker != nil,
+            optionalized: conversion == nil ? nil : { ArgumentDomain<T?>.optional(self).erased() }
         )
     }
 }
@@ -248,9 +279,7 @@ extension ArgumentDomain where T == Bool {
     ///
     /// - Returns: An unnamed domain over `false` and `true`.
     static func bool() -> ArgumentDomain<Bool> {
-        ArgumentDomain(domain: .anyOf([.bool(false), .bool(true)])) { seams, seam in
-            seams.bool(seam, default: false)
-        }
+        ArgumentDomain(domain: .bool, fallback: .bool(false), convert: CanonicalValue.asBool)
     }
 }
 
@@ -304,10 +333,11 @@ public struct DerivedOp<S> {
     ///   replacement `Op` to write.
     func resolved() -> Op<S> {
         for argument in arguments where argument.resolution == nil {
+            let values = argument.typeName.hasPrefix("Optional<") ? ".optional(.oneOf(…))" : ".oneOf(…)"
             preconditionFailure(
                 "derived op '\(label)' has no domain for '\(argument.name): \(argument.typeName)' — "
                     + "a \(argument.typeName) has no honest default. Declare its values: "
-                    + "Amend(\"\(label)\").varying(\"\(argument.name)\", over: .oneOf(…)) — "
+                    + "Amend(\"\(label)\").varying(\"\(argument.name)\", over: \(values)) — "
                     + "or replace the op: Op(\"\(label)\", varying: …) { … }"
             )
         }
@@ -470,10 +500,12 @@ extension DerivedOp {
                         + copy.arguments.map { "'\($0.name): \($0.typeName)'" }.joined(separator: ", ")
                 )
             }
+            let expected = copy.arguments[index].typeName
             precondition(
-                copy.arguments[index].typeName == supplied.typeName,
-                "'\(label).\(copy.arguments[index].name)' is \(copy.arguments[index].typeName); "
+                expected == supplied.typeName,
+                "'\(label).\(copy.arguments[index].name)' is \(expected); "
                     + "the declared domain generates \(supplied.typeName)"
+                    + (expected == "Optional<\(supplied.typeName)>" ? " — wrap it: .optional(…)" : "")
             )
             copy.arguments[index].resolution = supplied.resolve(copy.arguments[index].name)
             copy.arguments[index].isDerivedDefault = false

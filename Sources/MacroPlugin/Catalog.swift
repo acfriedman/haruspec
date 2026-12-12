@@ -202,8 +202,9 @@ enum CatalogEmitter {
     /// - Returns: The `DerivedArgument` as a Swift expression (`.pending` when no heuristic fits), and a
     ///   Swift expression reading the generated value out of `__values` as the parameter's type.
     ///
-    /// Imported IUO/optional sugar is stripped — a generated value is always concrete, and a `T`
-    /// satisfies a `T!`/`T?` parameter.
+    /// A scalar `T?` parameter derives `.optional` of `T`'s domain, so a missing argument is
+    /// generated; a `T!` is legacy spelling for "callers assume non-nil" and derives `T`'s, and an
+    /// optional model or collection derives what `T` does, a `T` satisfying a `T?` parameter.
     private static func map(
         _ parameter: FunctionParameterSyntax,
         at position: Int
@@ -212,9 +213,56 @@ enum CatalogEmitter {
         if name == "_" {
             name = String(position)
         }
-        let quoted = quotedLiteral(name)
         let spelled = parameter.type.trimmedDescription
         let bare = spelled.hasSuffix("!") || spelled.hasSuffix("?") ? String(spelled.dropLast()) : spelled
+        guard spelled.hasSuffix("?"), let scalar = scalarConversion(bare) else {
+            return mapRequired(bare, named: name, at: position)
+        }
+        let read = "(__values[\(position)] as! \(scalar.generated)?)"
+        return (
+            ".optional(\(scalar.derived)(\(quotedLiteral(name))))",
+            scalar.convert.map { "\(read).map { \($0) }" } ?? read
+        )
+    }
+
+    /// Returns how a scalar parameter type derives.
+    ///
+    /// - Parameter type: The parameter's type with optional sugar stripped.
+    /// - Returns: The type's factory, arriving type and conversion; `nil` when `type` is not a scalar.
+    private static func scalarConversion(_ type: String) -> ScalarConversion? {
+        let shape: (derived: String, generated: String)
+        switch type {
+        case "Int", "NSInteger", "Int64", "Int32", "Int16": shape = (".int", "Int")
+        case "Int8": shape = (".int8", "Int")
+        case "UInt", "UInt64", "UInt32", "UInt16": shape = (".uint", "Int")
+        case "UInt8": shape = (".uint8", "Int")
+        case "Double", "Float", "CGFloat": shape = (".double", "Double")
+        case "Bool": shape = (".bool", "Bool")
+        case "String", "NSString": shape = (".string", "String")
+        default: return nil
+        }
+        let convert: String? = switch type {
+        case "NSString": "$0 as NSString"
+        case shape.generated, "NSInteger": nil
+        default: "\(type)($0)"
+        }
+        return ScalarConversion(derived: shape.derived, generated: shape.generated, convert: convert)
+    }
+
+    /// Returns the type heuristic for a parameter that always receives a value.
+    ///
+    /// - Parameters:
+    ///   - bare: The parameter's type with optional sugar stripped.
+    ///   - name: The parameter's name, or its position when it has none.
+    ///   - position: The parameter's zero-based index among the method's generated arguments.
+    /// - Returns: The `DerivedArgument` as a Swift expression, and a Swift expression reading the
+    ///   generated value out of `__values` as `bare`.
+    private static func mapRequired(
+        _ bare: String,
+        named name: String,
+        at position: Int
+    ) -> (derived: String, value: String) {
+        let quoted = quotedLiteral(name)
 
         switch bare {
         case "Int", "NSInteger":
@@ -254,5 +302,14 @@ enum CatalogEmitter {
                 "__values[\(position)] as! \(bare)"
             )
         }
+    }
+
+    /// How a scalar parameter type derives: its `DerivedArgument` factory spelled `.int`, the type its
+    /// generated value arrives as, and the conversion of `$0` from that to the parameter's type, `nil`
+    /// when none is needed.
+    private struct ScalarConversion {
+        let derived: String
+        let generated: String
+        let convert: String?
     }
 }

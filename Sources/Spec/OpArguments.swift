@@ -30,20 +30,48 @@ public struct ArgumentDomain<T> {
         case generated(fields: [String: SeamDomain], maker: (SeamContext, String) -> Any)
     }
 
+    /// How a scalar argument turns one reading into `T`: the reading it falls back to, and the
+    /// conversion, `nil` for a reading of another kind.
+    struct Conversion {
+        let fallback: CanonicalValue
+        let convert: (CanonicalValue) -> T?
+    }
+
     let kind: Kind
     /// The author's name for this argument, if given. Defaults to the argument's position.
     var name: String?
     private let decode: (SeamContext, String) -> T
+    /// A scalar argument's conversion, which `.optional(_:)` wraps; `nil` for a generated model.
+    let conversion: Conversion?
 
-    init(domain: SeamDomain, name: String? = nil, decode: @escaping (SeamContext, String) -> T) {
+    /// Creates a scalar argument that converts each reading itself.
+    ///
+    /// - Parameters:
+    ///   - domain: The values the argument varies over.
+    ///   - name: The argument's name, or `nil` to key it by position.
+    ///   - fallback: The reading when no swept or replayed value is set, and in place of a reading
+    ///     `convert` rejects.
+    ///   - convert: Turns a reading into the argument's value; `nil` for a reading of another kind.
+    /// - Precondition: `convert` accepts `fallback`.
+    init(
+        domain: SeamDomain,
+        name: String? = nil,
+        fallback: CanonicalValue,
+        convert: @escaping (CanonicalValue) -> T?
+    ) {
+        guard let fallbackValue = convert(fallback) else {
+            preconditionFailure("an argument's fallback \(fallback.canonicalString) isn't a \(T.self)")
+        }
         kind = .scalar(domain)
         self.name = name
-        self.decode = decode
+        conversion = Conversion(fallback: fallback, convert: convert)
+        decode = { seams, seam in convert(seams.reading(seam, default: fallback)) ?? fallbackValue }
     }
 
     init(kind: Kind, decode: @escaping (SeamContext, String) -> T) {
         self.kind = kind
         self.decode = decode
+        conversion = nil
     }
 
     /// Names this argument, so its seam key — and any counterexample that prints it — reads `add.sku`
@@ -128,6 +156,40 @@ public extension ArgumentDomain where T: SeamGenerated, T.Generated == T {
 
 // MARK: - The domains an argument can take
 
+public extension ArgumentDomain {
+    /// Returns `wrapped`'s values or a missing one, delivered as `nil` — the domain of an optional
+    /// parameter, where "the argument is missing" is a case of its own rather than a sentinel spent
+    /// from the range.
+    ///
+    /// - Parameter wrapped: The domain of the present values, such as `.int(0 ... 8)`; its name, if
+    ///   any, carries over.
+    /// - Returns: A scalar domain over ``SeamDomain/optional(_:)`` of `wrapped`'s domain, whose values
+    ///   arrive as `Wrapped?`.
+    /// - Precondition: `wrapped` is a scalar domain; a `.generated(_:)` model traps.
+    ///
+    /// The missing value is an edge, tried in every campaign and printed `nil` in reports, while
+    /// `wrapped` keeps its own edges and the golden run reads its first interior value.
+    static func optional<Wrapped>(_ wrapped: ArgumentDomain<Wrapped>) -> ArgumentDomain<Wrapped?>
+        where T == Wrapped? {
+        guard case let .scalar(domain) = wrapped.kind, let conversion = wrapped.conversion else {
+            preconditionFailure(
+                "a .generated model can't be made optional — its fields vary, not its presence. "
+                    + "Replace the op and pass nil yourself: Op(\"…\", varying: …) { … }"
+            )
+        }
+        return ArgumentDomain<Wrapped?>(
+            domain: .optional(domain),
+            name: wrapped.name,
+            fallback: conversion.fallback
+        ) { reading -> Wrapped?? in
+            if case .null = reading {
+                return .some(nil)
+            }
+            return conversion.convert(reading).map { .some($0) }
+        }
+    }
+}
+
 public extension ArgumentDomain where T == Int {
     /// Returns a range, delivered as `Int` — the type a call site actually wants, rather than the `Int64`
     /// the cassette stores.
@@ -135,9 +197,11 @@ public extension ArgumentDomain where T == Int {
     /// - Parameter range: The integers to vary over, inclusive.
     /// - Returns: A scalar domain over `range` whose values arrive as `Int`.
     static func int(_ range: ClosedRange<Int>) -> ArgumentDomain<Int> {
-        ArgumentDomain(domain: .int(Int64(range.lowerBound) ... Int64(range.upperBound))) { seams, seam in
-            Int(seams.int(seam, default: Int64(range.lowerBound)))
-        }
+        ArgumentDomain(
+            domain: .int(Int64(range.lowerBound) ... Int64(range.upperBound)),
+            fallback: .int(Int64(range.lowerBound)),
+            convert: CanonicalValue.asInt
+        )
     }
 
     /// Returns a named set of integers — the categorical axis where the interesting values aren't a range.
@@ -147,10 +211,11 @@ public extension ArgumentDomain where T == Int {
     /// - Precondition: `values` is not empty; an empty list traps.
     static func oneOf(_ values: [Int]) -> ArgumentDomain<Int> {
         precondition(!values.isEmpty, "oneOf needs at least one value to vary over")
-        let fallback = Int64(values[0])
-        return ArgumentDomain(domain: .oneOf(values.map(Int64.init))) { seams, seam in
-            Int(seams.int(seam, default: fallback))
-        }
+        return ArgumentDomain(
+            domain: .oneOf(values.map(Int64.init)),
+            fallback: .int(Int64(values[0])),
+            convert: CanonicalValue.asInt
+        )
     }
 
     static func oneOf(_ values: Int...) -> ArgumentDomain<Int> {
@@ -160,9 +225,7 @@ public extension ArgumentDomain where T == Int {
 
 public extension ArgumentDomain where T == Double {
     static func double(_ range: ClosedRange<Double>) -> ArgumentDomain<Double> {
-        ArgumentDomain(domain: .double(range)) { seams, seam in
-            seams.double(seam, default: range.lowerBound)
-        }
+        ArgumentDomain(domain: .double(range), fallback: .double(range.lowerBound), convert: CanonicalValue.asDouble)
     }
 }
 
@@ -175,14 +238,61 @@ public extension ArgumentDomain where T == String {
     /// - Precondition: `values` is not empty; an empty list traps.
     static func oneOf(_ values: [String]) -> ArgumentDomain<String> {
         precondition(!values.isEmpty, "oneOf needs at least one value to vary over")
-        let fallback = values[0]
-        return ArgumentDomain(domain: .oneOf(values)) { seams, seam in
-            seams.string(seam, default: fallback)
-        }
+        return ArgumentDomain(domain: .oneOf(values), fallback: .string(values[0]), convert: CanonicalValue.asString)
     }
 
     static func oneOf(_ values: String...) -> ArgumentDomain<String> {
         oneOf(values)
+    }
+}
+
+extension CanonicalValue {
+    /// Returns an integer reading as `Int`.
+    ///
+    /// - Parameter value: A reading.
+    /// - Returns: The integer, or `nil` when `value` is another kind.
+    static func asInt(_ value: CanonicalValue) -> Int? {
+        if case let .int(integer) = value {
+            Int(integer)
+        } else {
+            nil
+        }
+    }
+
+    /// Returns a floating-point reading.
+    ///
+    /// - Parameter value: A reading.
+    /// - Returns: The number, or `nil` when `value` is another kind.
+    static func asDouble(_ value: CanonicalValue) -> Double? {
+        if case let .double(number) = value {
+            number
+        } else {
+            nil
+        }
+    }
+
+    /// Returns a Boolean reading.
+    ///
+    /// - Parameter value: A reading.
+    /// - Returns: The Boolean, or `nil` when `value` is another kind.
+    static func asBool(_ value: CanonicalValue) -> Bool? {
+        if case let .bool(flag) = value {
+            flag
+        } else {
+            nil
+        }
+    }
+
+    /// Returns a string reading.
+    ///
+    /// - Parameter value: A reading.
+    /// - Returns: The string, or `nil` when `value` is another kind.
+    static func asString(_ value: CanonicalValue) -> String? {
+        if case let .string(text) = value {
+            text
+        } else {
+            nil
+        }
     }
 }
 

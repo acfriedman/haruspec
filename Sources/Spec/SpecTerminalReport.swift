@@ -96,19 +96,24 @@ extension SpecVerdict {
     }
 
     /// Returns one seam value as a report line shows it: a plain string bare — `add.sku=COFFEE`
-    /// reads better than `add.sku="COFFEE"` — and anything else as its ``CanonicalValue/canonicalString``.
+    /// reads better than `add.sku="COFFEE"` — a missing value as `nil`, the way the op received it,
+    /// and anything else as its ``CanonicalValue/canonicalString``.
     ///
     /// - Parameter value: A value the counterexample read.
     /// - Returns: A string bare when it reads unambiguously as itself; quoted and escaped when it is
     ///   empty, holds a space, a comma, or a character that must be escaped, or would read as a
-    ///   number, a Boolean, or `null`.
+    ///   number, a Boolean, `nil`, or `null`.
     ///
     /// The serialized cassette is the artifact anything machine-read should use.
-    private static func render(_ value: CanonicalValue) -> String {
-        if case let .string(text) = value, readsBare(text) {
-            return text
+    static func render(_ value: CanonicalValue) -> String {
+        switch value {
+        case let .string(text) where readsBare(text):
+            text
+        case .null:
+            "nil"
+        default:
+            value.canonicalString
         }
-        return value.canonicalString
     }
 
     /// Returns whether `text` can stand in a report line without quotes: a comma separates a seam's
@@ -122,6 +127,6 @@ extension SpecVerdict {
               CanonicalValue.string(text).canonicalString == "\"\(text)\"",
               !text.unicodeScalars.contains(where: { $0 == " " || $0 == "," })
         else { return false }
-        return Double(text) == nil && !["true", "false", "null"].contains(text)
+        return Double(text) == nil && !["true", "false", "nil", "null"].contains(text)
     }
 }

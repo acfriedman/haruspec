@@ -179,6 +179,57 @@ public extension Cassette {
         return live()
     }
 
+    /// Returns an integer seam read that may be missing. A `nil` records as `.null`, and a recorded
+    /// `.null` replays as `nil`.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam id.
+    ///   - qualifier: The reading call's rendered arguments; `nil` for an unqualified read.
+    ///   - live: The real dependency, run on a recording or a miss.
+    /// - Returns: The integer this read is answered with, `nil` when it recorded none; `live`'s value
+    ///   when the recorded value is another kind.
+    func optionalInt(seam: String, qualifier: String? = nil, live: () -> Int64?) -> Int64? {
+        switch step(seam: seam, qualifier: qualifier, live: { live().map(CanonicalValue.int) ?? .null }) {
+        case let .int(value): value
+        case .null: nil
+        default: live()
+        }
+    }
+
+    /// Returns a floating-point seam read that may be missing. A `nil` records as `.null`, and a
+    /// recorded `.null` replays as `nil`.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam id.
+    ///   - qualifier: The reading call's rendered arguments; `nil` for an unqualified read.
+    ///   - live: The real dependency, run on a recording or a miss.
+    /// - Returns: The number this read is answered with, `nil` when it recorded none; `live`'s value
+    ///   when the recorded value is another kind.
+    func optionalDouble(seam: String, qualifier: String? = nil, live: () -> Double?) -> Double? {
+        switch step(seam: seam, qualifier: qualifier, live: { live().map(CanonicalValue.double) ?? .null }) {
+        case let .double(value): value
+        case .null: nil
+        default: live()
+        }
+    }
+
+    /// Returns a Boolean seam read that may be missing. A `nil` records as `.null`, and a recorded
+    /// `.null` replays as `nil`.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam id.
+    ///   - qualifier: The reading call's rendered arguments; `nil` for an unqualified read.
+    ///   - live: The real dependency, run on a recording or a miss.
+    /// - Returns: The Boolean this read is answered with, `nil` when it recorded none; `live`'s value
+    ///   when the recorded value is another kind.
+    func optionalBool(seam: String, qualifier: String? = nil, live: () -> Bool?) -> Bool? {
+        switch step(seam: seam, qualifier: qualifier, live: { live().map(CanonicalValue.bool) ?? .null }) {
+        case let .bool(value): value
+        case .null: nil
+        default: live()
+        }
+    }
+
     /// Returns a string seam read. A `nil` records as `.null`, and a recorded `.null` replays as `nil`.
     ///
     /// - Parameters:

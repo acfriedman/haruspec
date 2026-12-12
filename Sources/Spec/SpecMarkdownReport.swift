@@ -258,7 +258,7 @@ public extension SpecVerdict {
         ]
         for observation in intentObservations.prefix(divergenceRowCap) {
             let inputs = observation.inputs.tracks.keys.sorted().map { key in
-                "\(key)=\((observation.inputs.tracks[key] ?? []).map(\.canonicalString).joined(separator: ","))"
+                "\(key)=\((observation.inputs.tracks[key] ?? []).map(Self.render).joined(separator: ","))"
             }
             lines.append(
                 "| `\(tableCell(observation.declaration))` "
