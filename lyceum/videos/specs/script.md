@@ -37,7 +37,7 @@ sources:
 # The one file this video explains.
 explains: "docs/specs.md"
 verified:
-  ".": "b2f1975473ac"
+  ".": "dc6f13fe1e6b"
   example-xcode-migration: "c177f1d3f947"
 ---
 
