@@ -4,8 +4,8 @@ import { ROLE, Verdict } from "./shared";
 
 // The report excerpt is `report()` for Tests/SpecTests/UnmatchedDomainTests.swift's `unmatched.typo`
 // spec against its refactored cart, rendered by reading SpecTerminalReport.swift and
-// Qualification.swift; the covered, declared-in and blind-spots lines are elided as "…". Beneath it,
-// the four gaps that take a green away, and set apart, the one that only lowers the percentage.
+// Qualification.swift; the outputs, covered, declared-in and blind-spots lines are elided as "…".
+// Beneath it, the four gaps that take a green away, and set apart, the one that only lowers the percentage.
 
 const AMBER = ROLE.cannotVerify;
 

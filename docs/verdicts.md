@@ -56,8 +56,12 @@ that truncates it.
   explored: 385 runs · all 7 orderings × 55 seam variants
   stability: 3/3 identical replays
   coverage: 100% of 4 declared boundaries · domain-swept 0%
+  outputs — what each op answered across 384 explored runs (golden run not counted):
+      addCoffee: 39 different answers, the most common (the output CartChanged {"subtotal":9990}) in 5% of calls · called 768 times in 384 of 384 runs
+      promo: recorded no output in every call · called 768 times in 384 of 384 runs
+      checkout: 38 different answers, the most common (the output CheckoutCompleted {"total":19780} · checkout_completed · Pr…) in 5% of calls · called 384 times in 384 of 384 runs
   covered: PromoCart — 3 ops · 385 probes
-  declared in: PromoCart ← RoundBugCart (HaruspecSpecTests/SpecPrototypeTests.swift)
+  declared in: PromoCart ← RoundBugCart (no source)
   seams: coffeeQty (2 positions) · boundary edges 8 of 8 scheduled · 47 combined (every seam at once)
   blind spots: not audited — capture completeness is unmeasured; effect channels outside the recorded seams may exist
   2 divergence(s):
@@ -81,10 +85,18 @@ The first line is the verdict and the names of the two traces; on a spec run bot
   every seam the run read, plus any declared seam nothing read. `domain-swept` is the share exercised over a
   generated range of values rather than one recorded value; it is credited only when the verdict held across the
   sweep, so a red reads `0%`. Warning lines under it name the gaps that gate.
+- **outputs**: what each operation answered, measured on the baseline over the explored runs, the golden run left
+  out: how many different answers it gave, its most common one and that answer's share, and how often it ran. An
+  operation is marked `⚠︎` when it ran only in the golden run, or when it is starved: one answer in 70% or more of
+  its calls (from 50% when an earlier operation explains it). The lines under a starved operation name what always
+  led to that answer, a seam reading or whether another operation had run before it, and what to change in the
+  spec. An operation whose dominant answer only its own argument or its own repetition explains is not marked. Varied answers suggest
+  different paths ran but do not prove it. The pull request comment and the HTML report carry the same finding as
+  an `outputs` entry in the block.
 - **covered**: the classes the traces reached, the number of operations and the number of probes. The claim is
   scoped to these.
 - **declared in**: where each covered label is declared, as `label ← symbol (file)`. These are the files the source
-  audit reads.
+  audit reads; `(no source)` marks a declaration whose file the capture didn't record, which the audit can't read.
 - **seams**: each varied seam with how many readings it took (`2 positions`), `declared, never read` when nothing
   read it, and `derived default` when the engine chose its domain rather than you. Then the boundary values the
   schedule ran (`8 of 8 scheduled`, with how many were dropped for budget) and how many variants moved every seam at
@@ -146,7 +158,7 @@ divergence. Four gaps trigger it:
 | Unreadable source | `blind spots: <symbol> (no source found)` | the audit couldn't find the source of a covered declaration, so it can't claim it saw every channel |
 
 A declared boundary the run never reached doesn't gate: it only lowers the coverage percentage. The mistyped key from
-the top of this page, today (the covered, declared-in and blind-spots lines elided):
+the top of this page, today (the outputs, covered, declared-in and blind-spots lines elided):
 
 ```text
 ⚠️ CANNOT-VERIFY  unmatched.typo → unmatched.typo
