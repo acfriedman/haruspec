@@ -30,6 +30,7 @@ extension SpecVerdict {
                 lines.append("    ⚠︎ declared domain matched nothing: \(gap.boundary) (nothing read that seam)")
             }
         }
+        lines += outputs?.reportLines ?? []
         lines += qualificationReportLines
         if diff.divergences.isEmpty {
             lines.append("  behavior matches across everything explored (0 divergences)")
