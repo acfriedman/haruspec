@@ -9,7 +9,7 @@ import HaruspecSeams
 // golden calls every op, so counting it would credit an op that no explored run reached.
 
 /// What each declared op answered across a campaign's explored runs, measured on the baseline: how
-/// varied its answers were, and which seam values held it on its most common one.
+/// varied its answers were, and which seam values or earlier ops held it on its most common one.
 ///
 /// Varied answers suggest different paths ran but do not prove it; a planted bug is still the check
 /// that a spec can fail. A projection that collapses rich results into coarse labels reads as low
@@ -23,12 +23,18 @@ public struct OutputSpread: Codable, Sendable, Equatable {
     /// The share of an op's calls with one output from which the op reads as starved: seven in ten.
     ///
     /// An op whose answer is a Boolean can at best split its calls evenly, so a share this high is
-    /// starved whatever the op returns.
+    /// starved whatever the op returns, unless the op's own arguments alone explain it.
     public static let dominanceWarning = 0.7
 
-    /// The ops whose answers are mostly one answer: at least ``dominanceWarning`` of their calls
-    /// produced the same output. An op that records no output at all is left out,
-    /// since it has no answer to compare.
+    /// The share from which an op reads as starved when an earlier op accounts for its dominant
+    /// output: half.
+    ///
+    /// Op order is sampled rather than chosen, so a majority of calls that ran before the op they
+    /// need is starvation the spec can fix with ``Amend/after(_:)``.
+    public static let orderDominanceWarning = 0.5
+
+    /// The ops whose answers are mostly one answer the spec could change; see
+    /// ``OperationOutputs/isStarved``.
     public var starved: [OperationOutputs] {
         operations.filter(\.isStarved)
     }
@@ -53,13 +59,10 @@ extension OutputSpread {
                 lines.append("    ⚠︎ \(label) ran only in the golden run, in none of the \(exploredRuns) explored runs")
             } else if operation.isStarved {
                 lines.append("    ⚠︎ " + operation.dominanceSentence)
-                if !operation.gates.isEmpty {
-                    let gates = operation.gates.joined(separator: " or ")
-                    lines.append("        always \(operation.dominantVerb) when it read \(gates)")
+                if let causes = operation.causesPhrase {
+                    lines.append("        always \(operation.dominantVerb) when \(causes)")
                 }
-                let seams = operation.gates.isEmpty ? "the seams it reads" : "those seams"
-                let others = operation.distinct > 1 ? "the other answers" : "another answer"
-                lines.append("        → vary \(seams) so more runs reach \(others)")
+                lines += operation.advice.map { "        → " + $0 }
             } else {
                 let calls = "\(operation.calls) time\(operation.calls == 1 ? "" : "s")"
                 lines.append("      \(label): \(operation.varietySentence) · "
@@ -72,8 +75,7 @@ extension OutputSpread {
     /// The qualification block's entry: the ops to retune, or that none needs it.
     var summaryEntry: String {
         let starved = starved.map { operation in
-            operation.dominanceSentence
-                + (operation.gates.isEmpty ? "" : ", always when it read \(operation.gates.joined(separator: " or "))")
+            operation.dominanceSentence + (operation.causesPhrase.map { ", always when \($0)" } ?? "")
         }
         let goldenOnly = goldenOnly.map(\.label)
         guard !starved.isEmpty || !goldenOnly.isEmpty else {
@@ -105,14 +107,25 @@ public struct OperationOutputs: Codable, Sendable, Equatable {
     /// The share of calls that produced ``dominant``, from `0` through `1`; `0` when the op was never
     /// called.
     public let dominantShare: Double
-    /// The seam readings that always led to ``dominant`` where other readings of the same seam did not,
-    /// as `seam=value`, the ones behind the most calls first. Empty when no reading stands out.
-    public let gates: [String]
+    /// The conditions that always led to ``dominant`` where the other values of the same condition did
+    /// not, the ones behind the most calls first. Empty when no condition stands out.
+    public let gates: [OutputGate]
 
-    /// Whether the op answered at least ``OutputSpread/dominanceWarning`` of its calls with one output,
-    /// and had an output to compare.
+    /// Whether the op gave one output often enough that the spec should change, and had an output to
+    /// compare.
+    ///
+    /// Starved at ``OutputSpread/dominanceWarning`` unless every gate is one the spec chose (see
+    /// ``OutputGate/isChosen(by:)``), since then the op answers what it was asked; starved from
+    /// ``OutputSpread/orderDominanceWarning`` when an earlier op is among the gates.
     public var isStarved: Bool {
-        calls > 0 && dominantShare >= OutputSpread.dominanceWarning && (distinct > 1 || dominant != Self.noOutput)
+        guard calls > 0, distinct > 1 || dominantShape != .nothing else {
+            return false
+        }
+        let causes = gates.filter { !$0.isChosen(by: label) }
+        if dominantShare >= OutputSpread.dominanceWarning, gates.isEmpty || !causes.isEmpty {
+            return true
+        }
+        return dominantShare >= OutputSpread.orderDominanceWarning && causes.contains(where: \.isOrder)
     }
 
     /// How an op that recorded nothing under its calls reads.
@@ -157,6 +170,54 @@ public struct OperationOutputs: Codable, Sendable, Equatable {
         case .nothing: "no output"
         }
     }
+
+    /// The gates as the condition clause of a report line: `it read a=1 or b=2, or when add had not run
+    /// before it`; `nil` when there are none.
+    var causesPhrase: String? {
+        let readings = gates.compactMap { gate -> String? in
+            guard case let .reading(seam, value) = gate else { return nil }
+            return "\(seam)=\(value)"
+        }
+        var clauses = readings.isEmpty ? [] : ["it read " + readings.joined(separator: " or ")]
+        for gate in gates {
+            switch gate {
+            case let .opHadRun(op) where op == label: clauses.append("an earlier \(op) had already run")
+            case let .opHadRun(op): clauses.append("\(op) had already run")
+            case let .opHadNotRun(op, _) where op == label: clauses.append("it was the first \(op)")
+            case let .opHadNotRun(op, _): clauses.append("\(op) had not run before it")
+            case .reading: continue
+            }
+        }
+        return clauses.isEmpty ? nil : clauses.joined(separator: ", or when ")
+    }
+
+    /// What to change in the spec, one line per kind of gate: `vary those seams …`, the
+    /// `.repeating(1 ... n)` that puts a missing op into every run, or the
+    /// ``Amend/after(_:)`` that orders the op after one that ran too late.
+    var advice: [String] {
+        let causes = gates.filter { !$0.isChosen(by: label) }
+        var lines: [String] = []
+        for gate in causes {
+            switch gate {
+            case let .opHadNotRun(op, missingFromRun: true):
+                lines.append("\(op) was missing from most of those runs: count it from 1, .repeating(1 ... n) on \(op)")
+            case let .opHadNotRun(op, missingFromRun: false):
+                lines.append("order it after \(op) in most runs: .after(\"\(op)\") on \(label)")
+            case let .opHadRun(op):
+                lines.append("order \(op) after it in most runs: .after(\"\(label)\") on \(op)")
+            case .reading:
+                continue
+            }
+        }
+        if causes.contains(where: { !$0.isOrder }) {
+            let others = distinct > 1 ? "the other answers" : "another answer"
+            lines.append("vary those seams so more runs reach \(others)")
+        }
+        if causes.isEmpty {
+            lines.append("no seam it read and no earlier op accounts for it")
+        }
+        return lines
+    }
 }
 
 /// What an op's output consists of.
@@ -169,213 +230,45 @@ public enum OutputShape: String, Codable, Sendable {
     case nothing
 }
 
-/// Accumulates the baseline's per-op answers run by run, then summarizes them as an ``OutputSpread``.
-struct OutputTally {
-    /// One call of an op: what it output, and the seam readings taken while it ran.
-    private struct Call {
-        let output: Output
-        let readings: [String: CanonicalValue]
-    }
+/// A condition under which an op always gave its dominant output, while the condition's other values
+/// sometimes led elsewhere.
+public enum OutputGate: Codable, Sendable, Equatable, CustomStringConvertible {
+    /// The op read `value` from `seam`, rendered as a report prints it.
+    case reading(seam: String, value: String)
+    /// An op with this label had run earlier in the same run.
+    case opHadRun(String)
+    /// No op with this label had run earlier in the same run; `missingFromRun` when, in most of the
+    /// calls the gate covers, the op was not in the run at all rather than later in it.
+    case opHadNotRun(String, missingFromRun: Bool)
 
-    /// An op call's output: the full form that tells two outputs apart, the form a report prints, and
-    /// what it consists of.
-    private struct Output {
-        let key: String
-        let rendered: String
-        let shape: OutputShape
-    }
-
-    private let comparison: Comparison
-    private var runs = 0
-    private var calls: [String: [Call]] = [:]
-    private var runsByOp: [String: Int] = [:]
-
-    /// Creates an empty tally for traces compared under `comparison`.
-    ///
-    /// - Parameter comparison: The comparison the campaign diffs under; an event it ignores is no
-    ///   part of an output.
-    init(comparison: Comparison) {
-        self.comparison = comparison
-    }
-
-    /// Adds one explored run from its comparison.
-    ///
-    /// - Parameters:
-    ///   - run: The run's comparison, carrying the baseline's canonical events and the reads it took.
-    ///   - ordering: The labels of the ops the run called, in call order, settle steps left out.
-    mutating func observe(_ run: ProbeComparison, ordering: [String]) {
-        observe(events: run.evidence.baseline, reads: run.reads, ordering: ordering)
-    }
-
-    /// Adds one explored run.
-    ///
-    /// - Parameters:
-    ///   - events: The baseline's events of the run, canonicalized under the campaign's comparison.
-    ///   - reads: The seam reads the run took, each with the op it was read under.
-    ///   - ordering: The labels of the ops the run called, in call order, settle steps left out.
-    mutating func observe(events: [TraceEvent], reads: [AttributedRead], ordering: [String]) {
-        runs += 1
-        var outputs: [OpIdentity: [TraceEvent]] = [:]
-        for event in events {
-            if let op = event.op, isOutput(event) {
-                outputs[op, default: []].append(event)
-            }
-        }
-        var readings: [OpIdentity: [String: CanonicalValue]] = [:]
-        for read in reads {
-            guard let op = read.op, readings[op]?[read.seam] == nil else { continue }
-            readings[op, default: [:]][read.seam] = read.value
-        }
-        for (position, label) in ordering.enumerated() {
-            let op = OpIdentity(label: label, position: position)
-            calls[label, default: []].append(
-                Call(output: Self.output(of: outputs[op] ?? []), readings: readings[op] ?? [:])
-            )
-        }
-        for label in Set(ordering) {
-            runsByOp[label, default: 0] += 1
+    /// The gate as a report names it: `seam=value`, or `after add` / `before any add`.
+    public var description: String {
+        switch self {
+        case let .reading(seam, value): "\(seam)=\(value)"
+        case let .opHadRun(op): "after \(op)"
+        case let .opHadNotRun(op, _): "before any \(op)"
         }
     }
 
-    /// Whether `event` is part of what an op answered, rather than what it was asked or how long it
-    /// took.
-    ///
-    /// - Parameter event: An event recorded under an op.
-    /// - Returns: `false` for a call (its payload is the op's arguments), a timing, a void return, a
-    ///   collaborator's return (a seam answer, which is input), and the structural tier where the
-    ///   comparison ignores it; `true` otherwise.
-    private func isOutput(_ event: TraceEvent) -> Bool {
-        if event.tier == .structural, comparison.structuralComparison == .ignored {
-            return false
-        }
-        switch event.kind {
-        case .call, .signpost:
-            return false
-        case .ret:
-            // A void return says only that the op returned.
-            return event.depth == 0 && event.payload != nil
-        default:
-            return true
+    /// Whether the gate is about op order rather than a seam reading.
+    var isOrder: Bool {
+        if case .reading = self {
+            false
+        } else {
+            true
         }
     }
 
-    /// Returns the output of one op call.
+    /// Returns whether the gate is one the spec chose rather than starved: a reading of `op`'s own
+    /// argument, or an earlier call of `op` itself.
     ///
-    /// - Parameter events: The output events the call recorded, in order.
-    /// - Returns: A key that tells two outputs apart, and a short rendering: a lone return's value, or
-    ///   each event joined by ` · `, cut at 60 characters; ``OperationOutputs/noOutput`` for none.
-    ///
-    /// A collaborator call counts by its label alone: its arguments mostly carry the op's own inputs
-    /// through, and counting them would read an op that answers one constant as varied.
-    private static func output(of events: [TraceEvent]) -> Output {
-        guard !events.isEmpty else {
-            return Output(key: "", rendered: OperationOutputs.noOutput, shape: .nothing)
+    /// - Parameter op: The label of the op the gate was found for.
+    /// - Returns: `true` for a reading of a seam named `<op>.<argument>`, or an order gate naming `op`;
+    ///   `false` otherwise.
+    func isChosen(by op: String) -> Bool {
+        switch self {
+        case let .reading(seam, _): seam.hasPrefix(op + ".")
+        case let .opHadRun(other), let .opHadNotRun(other, _): other == op
         }
-        let parts = events.map { event -> String in
-            let payload = event.payload.map { " " + SpecVerdict.render($0) } ?? ""
-            switch event.kind {
-            case .effect: return "\(event.label)(…)"
-            case .ret: return "\(event.label) →\(payload)"
-            default: return event.label + payload
-            }
-        }
-        let key = events.map { event in
-            let payload = event.kind == .effect ? "" : event.payload?.canonicalString ?? ""
-            return "\(event.kind.rawValue)|\(event.label)|\(payload)"
-        }
-        .joined(separator: "\n")
-        var rendered = parts.joined(separator: " · ")
-        var shape = OutputShape.events
-        if events.count == 1, events[0].kind == .ret, let value = events[0].payload {
-            rendered = SpecVerdict.render(value)
-            shape = .value
-        }
-        if rendered.count > 60 {
-            rendered = String(rendered.prefix(59)) + "…"
-        }
-        return Output(key: key, rendered: rendered, shape: shape)
-    }
-
-    /// Returns the spread over every run observed so far.
-    ///
-    /// - Parameter declared: The labels of the spec's declared ops, in declaration order.
-    /// - Returns: One entry per declared op, an op no explored run called reading zero runs and calls.
-    func spread(declared: [String]) -> OutputSpread {
-        OutputSpread(
-            exploredRuns: runs,
-            operations: declared.map { label in
-                summary(of: label, calls: calls[label] ?? [], runs: runsByOp[label] ?? 0)
-            }
-        )
-    }
-
-    /// Returns one op's entry.
-    ///
-    /// - Parameters:
-    ///   - label: The op's label.
-    ///   - calls: Every call of the op across the explored runs.
-    ///   - runs: How many explored runs called the op.
-    /// - Returns: The op's counts, its dominant output and share, and the readings that gate it.
-    private func summary(of label: String, calls: [Call], runs: Int) -> OperationOutputs {
-        let counts = Dictionary(grouping: calls, by: \.output.key)
-        // Most common first; ties go to the alphabetically first key, so the pick is reproducible.
-        let dominant = counts.max { left, right in
-            left.value.count == right.value.count ? left.key > right.key : left.value.count < right.value.count
-        }
-        return OperationOutputs(
-            label: label,
-            runs: runs,
-            calls: calls.count,
-            distinct: counts.count,
-            dominant: dominant?.value.first?.output.rendered ?? OperationOutputs.noOutput,
-            dominantShape: dominant?.value.first?.output.shape ?? .nothing,
-            dominantCalls: dominant?.value.count ?? 0,
-            dominantShare: dominant.map { Double($0.value.count) / Double(calls.count) } ?? 0,
-            gates: dominant.map { Self.gates(of: calls, dominant: $0.key) } ?? []
-        )
-    }
-
-    /// Returns the readings that held an op on its dominant output.
-    ///
-    /// - Parameters:
-    ///   - calls: Every call of the op.
-    ///   - dominant: The key of the op's dominant output.
-    /// - Returns: Up to three `seam=value` readings, each read by at least two calls that all output
-    ///   `dominant` while calls reading another value of the same seam did not always. The reading
-    ///   behind the most dominant calls comes first, and each next one must account for dominant calls
-    ///   the earlier ones do not, so a value that merely rode along with a gate is left out.
-    private static func gates(of calls: [Call], dominant: String) -> [String] {
-        var candidates: [(reading: String, calls: Set<Int>)] = []
-        for seam in Set(calls.flatMap(\.readings.keys)).sorted() {
-            let reading = calls.indices.filter { calls[$0].readings[seam] != nil }
-            let byValue = Dictionary(grouping: reading) { calls[$0].readings[seam]!.canonicalString }
-            guard byValue.count > 1 else { continue }
-            for key in byValue.keys.sorted() {
-                let group = byValue[key] ?? []
-                guard group.count >= 2, group.allSatisfy({ calls[$0].output.key == dominant }) else { continue }
-                let value = calls[group[0]].readings[seam]!
-                let others = reading.filter { calls[$0].readings[seam] != value }
-                guard others.contains(where: { calls[$0].output.key != dominant }) else { continue }
-                candidates.append((reading: "\(seam)=\(SpecVerdict.render(value))", calls: Set(group)))
-            }
-        }
-        var explained = Set<Int>()
-        var gates: [String] = []
-        while gates.count < 3 {
-            var best: (reading: String, new: Set<Int>)?
-            for candidate in candidates {
-                let new = candidate.calls.subtracting(explained)
-                if let current = best, new.count <= current.new.count {
-                    continue
-                }
-                if !new.isEmpty {
-                    best = (reading: candidate.reading, new: new)
-                }
-            }
-            guard let best else { break }
-            gates.append(best.reading)
-            explained.formUnion(best.new)
-        }
-        return gates
     }
 }

@@ -53,7 +53,7 @@ final class OutputSpreadTests: XCTestCase {
         XCTAssertGreaterThan(discount.dominantShare, 0.5, "most runs compare the early return")
         XCTAssertTrue(discount.isStarved, discount.dominanceSentence)
         XCTAssertFalse(
-            Set(discount.gates).isDisjoint(with: [
+            Set(discount.gates.map(\.description)).isDisjoint(with: [
                 "PromoPricing.promotionsEnabled=false",
                 "PromoPricing.isMember=false"
             ]),
@@ -78,7 +78,7 @@ final class OutputSpreadTests: XCTestCase {
     // MARK: - What an output is
 
     func testArgumentsCollaboratorAnswersAndCallArgumentsAreInputsNotOutputs() {
-        var tally = OutputTally(comparison: .strict)
+        var tally = OutputTally(comparison: .strict, subject: "DiscountDesk")
         for sku in ["A", "B", "C"] {
             tally.observe(
                 events: discountCall(sku: sku, price: Int64(sku.count * 10), answer: 0),
@@ -93,10 +93,45 @@ final class OutputSpreadTests: XCTestCase {
         XCTAssertEqual(discount.dominant, "0")
         XCTAssertEqual(discount.dominantShare, 1)
         XCTAssertTrue(discount.isStarved)
+        XCTAssertEqual(discount.advice, ["no seam it read and no earlier op accounts for it"])
+    }
+
+    func testACollaboratorAnswerInHandedOffWorkIsStillInput() {
+        var tally = OutputTally(comparison: .strict, subject: "DiscountDesk")
+        for price: Int64 in [10, 20, 30] {
+            // Work handed to another queue records the collaborator at depth 0.
+            let handedOff = discountCall(sku: "A", price: price, answer: 0).map { event in
+                var event = event; event.depth = 0; return event
+            }
+            tally.observe(events: handedOff, reads: [], ordering: ["discount"])
+        }
+
+        XCTAssertEqual(tally.spread(declared: ["discount"]).operations[0].distinct, 1)
+    }
+
+    func testAPropertyEchoingTheArgumentJustWrittenAndATimerAreNotAnswers() {
+        var tally = OutputTally(comparison: .strict, subject: "Search")
+        let op = OpIdentity(label: "query", position: 0)
+        for term in ["mug", "MUG", "zzz"] {
+            tally.observe(
+                events: [
+                    TraceEvent(seq: 0, kind: .stateChange, label: "Search.query", payload: .string(term), op: op),
+                    TraceEvent(seq: 1, kind: .timer, label: "timer", payload: .int(300), op: op),
+                    TraceEvent(seq: 2, kind: .snapshot, label: "Search.results", payload: .string("catalogue"), op: op)
+                ],
+                reads: [AttributedRead(seam: "query.0", value: .string(term), op: op)],
+                ordering: ["query"]
+            )
+        }
+
+        let query = tally.spread(declared: ["query"]).operations[0]
+
+        XCTAssertEqual(query.distinct, 1, "three terms, one answer: the catalogue")
+        XCTAssertEqual(query.dominant, "Search.results catalogue")
     }
 
     func testAnOpThatRecordsNothingIsNotStarved() {
-        var tally = OutputTally(comparison: .strict)
+        var tally = OutputTally(comparison: .strict, subject: "DiscountDesk")
         tally.observe(events: [], reads: [], ordering: ["reset"])
 
         let reset = tally.spread(declared: ["reset"]).operations[0]
@@ -106,7 +141,7 @@ final class OutputSpreadTests: XCTestCase {
     }
 
     func testAVariedOpReadsAsOneQuietLine() {
-        var tally = OutputTally(comparison: .strict)
+        var tally = OutputTally(comparison: .strict, subject: "DiscountDesk")
         for answer: Int64 in [1, 2, 3, 1] {
             tally.observe(events: discountCall(sku: "A", price: 10, answer: answer), reads: [], ordering: ["discount"])
         }
@@ -124,7 +159,7 @@ final class OutputSpreadTests: XCTestCase {
     // MARK: - Ops only the golden run called
 
     func testAnOpNoExploredRunCalledIsReportedAsGoldenOnly() {
-        var tally = OutputTally(comparison: .strict)
+        var tally = OutputTally(comparison: .strict, subject: "DiscountDesk")
         for _ in 0 ..< 3 {
             tally.observe(events: [], reads: [], ordering: ["add", "add"])
         }
@@ -142,7 +177,7 @@ final class OutputSpreadTests: XCTestCase {
     // MARK: - Gates
 
     func testAGateIsAReadingThatAlwaysLedToTheDominantAnswer() {
-        var tally = OutputTally(comparison: .strict)
+        var tally = OutputTally(comparison: .strict, subject: "DiscountDesk")
         // Each run reads (promotions enabled, member) and answers the discount.
         let runs: [(readings: [Bool], answer: Int64)] = [
             ([false, false], 0),
@@ -167,12 +202,89 @@ final class OutputSpreadTests: XCTestCase {
 
         let discount = tally.spread(declared: ["discount"]).operations[0]
 
-        XCTAssertEqual(discount.gates, ["enabled=false", "member=false"], "the reading behind more calls first")
+        XCTAssertEqual(
+            discount.gates,
+            [.reading(seam: "enabled", value: "false"), .reading(seam: "member", value: "false")],
+            "the reading behind more calls first"
+        )
         XCTAssertEqual(discount.distinct, 3)
         XCTAssertEqual(
             discount.dominanceSentence,
             "discount returned the value 0 in 5 of 7 calls (71%), and 2 other answers in the rest"
         )
+    }
+
+    func testAnEarlierOpTheCallNeededIsAGateFromHalfTheCalls() {
+        var tally = OutputTally(comparison: .strict, subject: "Cart")
+        let orderings = [["removeSku"], ["removeSku"], ["removeSku"], ["add", "removeSku"], ["add", "removeSku"]]
+        for ordering in orderings {
+            // A removal posts only when an earlier add put the SKU in the cart.
+            let removal = OpIdentity(label: "removeSku", position: ordering.count - 1)
+            let events = ordering.count == 2
+                ? [TraceEvent(seq: 0, kind: .notification, label: "CartDidChange", op: removal)]
+                : []
+            tally.observe(events: events, reads: [], ordering: ordering)
+        }
+
+        let removeSku = tally.spread(declared: ["add", "removeSku"]).operations[1]
+
+        XCTAssertEqual(removeSku.dominantShare, 0.6)
+        XCTAssertEqual(removeSku.gates, [.opHadNotRun("add", missingFromRun: true)])
+        XCTAssertTrue(removeSku.isStarved, "an earlier op explains the majority, so it is starved below 70%")
+        XCTAssertEqual(removeSku.causesPhrase, "add had not run before it")
+        XCTAssertEqual(
+            removeSku.advice,
+            ["add was missing from most of those runs: count it from 1, .repeating(1 ... n) on add"]
+        )
+    }
+
+    func testAnEarlierOpThatRanLaterAsksForAfterAndTheOpsOwnRepeatIsNoCause() throws {
+        var tally = OutputTally(comparison: .strict, subject: "Cart")
+        // Each run removes, then adds; only a second removal after the add finds the SKU.
+        let orderings = [
+            ["removeSku", "add"],
+            ["removeSku", "add"],
+            ["removeSku", "add"],
+            ["add", "removeSku"],
+            ["add", "removeSku"]
+        ]
+        for ordering in orderings {
+            let removal = try OpIdentity(label: "removeSku", position: XCTUnwrap(ordering.firstIndex(of: "removeSku")))
+            let events = ordering[0] == "add"
+                ? [TraceEvent(seq: 0, kind: .notification, label: "CartDidChange", op: removal)]
+                : []
+            tally.observe(events: events, reads: [], ordering: ordering)
+        }
+
+        let removeSku = tally.spread(declared: ["add", "removeSku"]).operations[1]
+
+        XCTAssertEqual(removeSku.gates.first, .opHadNotRun("add", missingFromRun: false))
+        XCTAssertEqual(removeSku.advice.first, "order it after add in most runs: .after(\"add\") on removeSku")
+        XCTAssertTrue(OutputGate.opHadRun("removeSku").isChosen(by: "removeSku"))
+    }
+
+    func testADominantAnswerTheOpsOwnArgumentExplainsIsNotStarved() {
+        var tally = OutputTally(comparison: .strict, subject: "Cart")
+        let op = OpIdentity(label: "applyPromo", position: 0)
+        for code in ["SAVE10", "SAVE10", "SAVE10", "SAVE10", "NOPE"] {
+            tally.observe(
+                events: [TraceEvent(
+                    seq: 0,
+                    kind: .ret,
+                    label: "Cart.applyPromo",
+                    payload: .bool(code == "SAVE10"),
+                    op: op
+                )],
+                reads: [AttributedRead(seam: "applyPromo.code", value: .string(code), op: op)],
+                ordering: ["applyPromo"]
+            )
+        }
+
+        let applyPromo = tally.spread(declared: ["applyPromo"]).operations[0]
+
+        XCTAssertEqual(applyPromo.dominantShare, 0.8)
+        XCTAssertEqual(applyPromo.gates, [.reading(seam: "applyPromo.code", value: "SAVE10")])
+        XCTAssertFalse(applyPromo.isStarved, "the op answers the argument the spec chose")
     }
 
     // MARK: - The artifact
