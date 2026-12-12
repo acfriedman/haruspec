@@ -10,7 +10,7 @@ import HaruspecCore
 /// The generation domain for one seam's readings: a numeric range, or a declared set of values.
 /// Structured/corpus domains (schema-aware network payloads, recorded-value distributions) are a
 /// later refinement.
-public enum SeamDomain: Sendable {
+public indirect enum SeamDomain: Sendable {
     case int(ClosedRange<Int64>)
     case double(ClosedRange<Double>)
     /// Uniform choice from a declared set — the categorical axis, for inputs whose interesting
@@ -30,6 +30,15 @@ public enum SeamDomain: Sendable {
     /// The floating-point counterpart: decades extend *below* one (`±0.001 …`) because fractional
     /// magnitudes — rates, factors — are where doubles branch.
     case doubleMagnitudes(ClosedRange<Double>)
+    /// The wrapped domain's values, or a missing one (`.null`, read back as `nil`) — the domain of an
+    /// optional argument or reading, where "there is none" is a case of its own rather than a
+    /// sentinel spent from the wrapped range.
+    ///
+    /// The missing value is an edge, tried before the wrapped domain's own, which stay edges as they
+    /// were. The interior and the ends are the wrapped domain's, so the golden template and the
+    /// all-low and all-high variants read what the wrapped domain reads. One random draw in four is
+    /// missing.
+    case optional(SeamDomain)
 
     /// Draws one reading from the domain.
     ///
@@ -47,6 +56,8 @@ public enum SeamDomain: Sendable {
             .int(Self.logUniform(in: range, using: &rng))
         case let .doubleMagnitudes(range):
             .double(Self.logUniform(in: range, using: &rng))
+        case let .optional(wrapped):
+            UInt64.random(in: 0 ..< 4, using: &rng) == 0 ? .null : wrapped.sample(using: &rng)
         }
     }
 
@@ -153,6 +164,9 @@ public extension SeamDomain {
             }
             ladder += [range.lowerBound, range.upperBound]
             return orderedUnique(ladder.filter(range.contains).map(CanonicalValue.double))
+        case let .optional(wrapped):
+            // Missing first, so the first round of a truncated schedule still reaches it.
+            return orderedUnique([.null] + wrapped.boundaryValues)
         }
     }
 
@@ -206,6 +220,8 @@ public extension SeamDomain {
                 middles += middles.map { -$0 }
             }
             return orderedUnique(middles.filter(range.contains).map(CanonicalValue.double))
+        case let .optional(wrapped):
+            return wrapped.interiorValues
         }
     }
 
@@ -224,6 +240,7 @@ public extension SeamDomain {
         case let .anyOf(values): (values.first ?? .null, values.last ?? .null)
         case let .intMagnitudes(range): (.int(range.lowerBound), .int(range.upperBound))
         case let .doubleMagnitudes(range): (.double(range.lowerBound), .double(range.upperBound))
+        case let .optional(wrapped): wrapped.extremes
         }
     }
 

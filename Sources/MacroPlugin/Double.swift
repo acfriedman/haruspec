@@ -221,6 +221,7 @@ enum DoubleEmitter {
     ///   for a custom type (which has no universal zero) the factory the spec declared with
     ///   `.generates(_:_:)`, or `nil` when the type is optional and no factory was declared.
     ///
+    /// An optional scalar return reads as `nil` where its seam is swept over `.optional(…)`.
     /// `Seam("Inventory.stock", .int(0 ... 5))` sweeps a defaulted `Int`, and a factory's field keys
     /// (`"<key>.<field>"`) sweep the same way. A missing factory for a required custom type traps at the
     /// first call.
@@ -235,6 +236,9 @@ enum DoubleEmitter {
             ? String(returnType.dropLast())
             : returnType
         let read = quotedLiteral(key)
+        if isOptional, let optional = optionalScalarRead(bare, key: read) {
+            return "return \(optional)"
+        }
         switch bare {
         case "Void", "()":
             return ""
@@ -264,6 +268,31 @@ enum DoubleEmitter {
             return isOptional
                 ? "return __seams.valueIfDeclared(\(bare).self, key: \(read))"
                 : "return __seams.value(\(bare).self, key: \(read))"
+        }
+    }
+
+    /// Returns the seam read for an optional scalar return, defaulted to the type's zero, so a
+    /// recording reads as before and a swept `.optional(…)` domain can answer `nil`.
+    ///
+    /// - Parameters:
+    ///   - type: The return's spelled type, with the `?` stripped.
+    ///   - key: The seam key as a Swift string literal.
+    /// - Returns: The read as a Swift expression of type `type?`, or `nil` when `type` is not a scalar.
+    private static func optionalScalarRead(_ type: String, key: String) -> String? {
+        switch type {
+        case "Int", "NSInteger", "Int32", "UInt", "Float", "CGFloat":
+            let reader = ["Float", "CGFloat"].contains(type) ? "optionalDouble" : "optionalInt"
+            return "__seams.\(reader)(\(key), default: 0).map { \(type == "NSInteger" ? "Int" : type)($0) }"
+        case "Int64":
+            return "__seams.optionalInt(\(key), default: 0)"
+        case "Double":
+            return "__seams.optionalDouble(\(key), default: 0)"
+        case "Bool":
+            return "__seams.optionalBool(\(key), default: false)"
+        case "String":
+            return "__seams.optionalString(\(key), default: \"\")"
+        default:
+            return nil
         }
     }
 

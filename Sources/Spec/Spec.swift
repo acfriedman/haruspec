@@ -158,6 +158,71 @@ public struct SeamContext {
     public func string(_ seam: String, default value: String) -> String {
         cassette.string(seam: seam, qualifier: qualifier, live: { value }) ?? value
     }
+
+    /// The integer read paired with `.optional(…)`: a reading that may be missing comes back `nil`
+    /// rather than as a sentinel the op has to decode.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam's key.
+    ///   - value: The live default, the reading when no swept or replayed value is set; `nil` reads as
+    ///     missing.
+    /// - Returns: The swept or replayed value at `seam` for this context's call, `nil` when it is
+    ///   missing, else `value`.
+    public func optionalInt(_ seam: String, default value: Int64? = nil) -> Int64? {
+        cassette.optionalInt(seam: seam, qualifier: qualifier, live: { value })
+    }
+
+    /// The floating-point read paired with `.optional(…)`: a reading that may be missing comes back
+    /// `nil`.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam's key.
+    ///   - value: The live default, the reading when no swept or replayed value is set; `nil` reads as
+    ///     missing.
+    /// - Returns: The swept or replayed value at `seam` for this context's call, `nil` when it is
+    ///   missing, else `value`.
+    public func optionalDouble(_ seam: String, default value: Double? = nil) -> Double? {
+        cassette.optionalDouble(seam: seam, qualifier: qualifier, live: { value })
+    }
+
+    /// The Boolean read paired with `.optional(…)`: a reading that may be missing comes back `nil`.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam's key.
+    ///   - value: The live default, the reading when no swept or replayed value is set; `nil` reads as
+    ///     missing.
+    /// - Returns: The swept or replayed value at `seam` for this context's call, `nil` when it is
+    ///   missing, else `value`.
+    public func optionalBool(_ seam: String, default value: Bool? = nil) -> Bool? {
+        cassette.optionalBool(seam: seam, qualifier: qualifier, live: { value })
+    }
+
+    /// The categorical read paired with `.optional(.oneOf(…))`: a reading that may be missing comes
+    /// back `nil`.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam's key.
+    ///   - value: The live default, the reading when no swept or replayed value is set; `nil` reads as
+    ///     missing.
+    /// - Returns: The swept or replayed value at `seam` for this context's call, `nil` when it is
+    ///   missing, else `value`.
+    public func optionalString(_ seam: String, default value: String? = nil) -> String? {
+        switch cassette.step(seam: seam, qualifier: qualifier, live: { value.map(CanonicalValue.string) ?? .null }) {
+        case let .string(text): text
+        case .null: nil
+        default: value
+        }
+    }
+
+    /// Returns one reading as recorded, for a typed argument that converts it itself.
+    ///
+    /// - Parameters:
+    ///   - seam: The seam's key.
+    ///   - value: The live default, the reading when no swept or replayed value is set.
+    /// - Returns: The swept or replayed value at `seam` for this context's call, else `value`.
+    func reading(_ seam: String, default value: CanonicalValue) -> CanonicalValue {
+        cassette.step(seam: seam, qualifier: qualifier, live: { value })
+    }
 }
 
 /// A labeled, typed operation on the system under test, plus ordering constraints. `$0` is the system.

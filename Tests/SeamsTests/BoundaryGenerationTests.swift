@@ -226,4 +226,18 @@ final class BoundaryGenerationTests: XCTestCase {
 
         XCTAssertEqual(Set(values(variants, "untouched").compactMap(\.first)), [42])
     }
+
+    func testAnOptionalDomainsRandomDrawsReachBothMissingAndPresent() {
+        var rng = SplitMix64(seed: 43)
+        let draws = (0 ..< 200).map { _ in SeamDomain.optional(.int(0 ... 8)).sample(using: &rng) }
+
+        XCTAssertTrue(draws.contains(.null))
+        XCTAssertTrue(draws.contains {
+            if case .int = $0 {
+                true
+            } else {
+                false
+            }
+        })
+    }
 }
