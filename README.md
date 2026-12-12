@@ -86,8 +86,9 @@ trigger it:
   ↳ counterexample: coffeeQty=1,1
 ```
 
-The real report also prints a `declared in` line naming each implementation's source file; it is left
-out here.
+The real report also prints a `declared in` line naming each implementation's source file, and an
+`outputs` section after `coverage` saying what each operation answered across the explored runs;
+both are left out here.
 
 Every verdict, green or red, carries that qualification block: what was explored, how stable it
 was, and what the oracle could not see.
