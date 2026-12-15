@@ -168,7 +168,7 @@ public struct DerivedArgument {
         DerivedArgument(
             name: name,
             typeName: "Bool",
-            resolution: ArgumentDomain<Bool>.bool().named(name).erased(),
+            resolution: ArgumentDomain<Bool>.bool.named(name).erased(),
             isDerivedDefault: true
         )
     }
@@ -274,11 +274,10 @@ extension ArgumentDomain {
     }
 }
 
-extension ArgumentDomain where T == Bool {
-    /// Returns the two-value domain a `Bool` argument defaults to. Categorical, so both values are edges.
-    ///
-    /// - Returns: An unnamed domain over `false` and `true`.
-    static func bool() -> ArgumentDomain<Bool> {
+public extension ArgumentDomain where T == Bool {
+    /// Both truth values, `false` first — the domain a `Bool` argument takes unless amended. Both are
+    /// edges, and the golden run reads `false`.
+    static var bool: ArgumentDomain<Bool> {
         ArgumentDomain(domain: .bool, fallback: .bool(false), convert: CanonicalValue.asBool)
     }
 }
