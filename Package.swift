@@ -205,6 +205,17 @@ let package = Package(
         // new Xcode project turns on, so the README's stored-subject suite stays compilable there.
         .testTarget(name: "HaruspecTests", dependencies: ["Haruspec"], swiftSettings: [
             .enableUpcomingFeature("NonisolatedNonsendingByDefault")
-        ])
+        ]),
+
+        // Stamps built with warnings as errors, so an expansion that warns fails the build: an adopter
+        // with `-warnings-as-errors` can't turn the macro's warnings off without its own.
+        .testTarget(
+            name: "HaruspecWarningsTests",
+            dependencies: ["Haruspec"],
+            path: "Tests/WarningsTests",
+            swiftSettings: [
+                .unsafeFlags(["-warnings-as-errors"])
+            ]
+        )
     ]
 )
