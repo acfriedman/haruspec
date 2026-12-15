@@ -263,7 +263,8 @@ enum DoubleEmitter {
             return "return __seams.string(\(read), default: \"\")"
         default:
             if let empty = emptyLiteral(for: bare) {
-                return "return \(empty)"
+                // Empty unless the spec declares a factory for the collection's own type.
+                return "return __seams.valueIfDeclared(\(bare).self, key: \(read)) ?? \(empty)"
             }
             // A custom type: the spec's declared factory, or nil where the signature allows it.
             return isOptional
