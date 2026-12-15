@@ -15,6 +15,7 @@ sources:
   - Tests/SpecTests/SpecPrototypeTests.swift (the PromoCart protocol; GoodCart rounds the 10% discount, RoundBugCart truncates it; quantity ten hides the bug)
   - Sources/Spec/SpecTerminalReport.swift (the report lines: banner, explored, coverage, divergences, counterexample)
   - Sources/Spec/Qualification.swift (the qualification block lines: covered, seams, blind spots)
+  - Sources/Spec/OutputSpread.swift (the outputs report lines, left off the abridged card)
   - Sources/Spec/Exploration.swift (the explored line: runs, orderings, seam variants)
   - Sources/Spec/Spec.swift (authored operations explore only the declared order unless .vary declares Ordering; Spec { Amend } derives from the stamp)
   - Sources/Spec/SpecRunner.swift (verify(candidate:): baseline and candidate driven with the same inputs, no expected value)
@@ -30,7 +31,7 @@ sources:
 
 # The one file this video explains.
 explains: "README.md"
-verified: "b2f1975473ac"
+verified: "cf22e02cd9e6"
 ---
 
 <!--
@@ -60,7 +61,7 @@ first scene is never narrated.
     continuous integration or pull request gate claims.
   - At a glance: the README's snippet and output were regenerated on 2026-10-11 from a live
     `verify(candidate:)` run of exactly that spec (it gained `Ordering(max: 10)`). The report card
-    shows those real lines, abridged: the stability, seams and failing-order lines are left out.
+    shows those real lines, abridged: the stability, seams, failing-order and `outputs` (what each operation answered) lines are left out.
   - Narration says "equivalent", "diverged", "cannot verify", "unstable" in lowercase; the screen
     uses caps. Narration never says "README" (all caps): it says "the project's front page" or
     nothing.
@@ -216,7 +217,7 @@ should cost.
 > ten", a slider "coffeeQty" sweeps 1 to 20 across the band.
 > On "diverged", the top band slides up and out and a terminal card writes on, line by line, filling
 > the frame (x 80 to 1840). Real lines from the README's At a glance output (a live
-> `verify(candidate:)` run of exactly the spec in scene 4), abridged (the stability, "seams" and
+> `verify(candidate:)` run of exactly the spec in scene 4), abridged (the stability, "seams", `outputs` and
 > failing-order lines are left out):
 > ```text
 > ❌ DIVERGED  promo-cart → promo-cart
