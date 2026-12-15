@@ -191,8 +191,8 @@ public struct OperationOutputs: Codable, Sendable, Equatable {
         return clauses.isEmpty ? nil : clauses.joined(separator: ", or when ")
     }
 
-    /// What to change in the spec, one line per kind of gate: `vary those seams …`, the
-    /// `.repeating(1 ... n)` that puts a missing op into every run, or the
+    /// What to change in the spec, one line per gate: the `.rarely(…)` that makes a reading behind the
+    /// dominant answer rare, the `.repeating(1 ... n)` that puts a missing op into every run, or the
     /// ``Amend/after(_:)`` that orders the op after one that ran too late.
     var advice: [String] {
         let causes = gates.filter { !$0.isChosen(by: label) }
@@ -205,18 +205,31 @@ public struct OperationOutputs: Codable, Sendable, Equatable {
                 lines.append("order it after \(op) in most runs: .after(\"\(op)\") on \(label)")
             case let .opHadRun(op):
                 lines.append("order \(op) after it in most runs: .after(\"\(label)\") on \(op)")
-            case .reading:
-                continue
+            case let .reading(seam, value):
+                let others = distinct > 1 ? "the other answers" : "another answer"
+                lines.append("make \(seam)=\(value) rare so more runs reach \(others): "
+                    + ".rarely(\(Self.literal(value))) on its domain")
             }
-        }
-        if causes.contains(where: { !$0.isOrder }) {
-            let others = distinct > 1 ? "the other answers" : "another answer"
-            lines.append("vary those seams so more runs reach \(others)")
         }
         if causes.isEmpty {
             lines.append("no seam it read and no earlier op accounts for it")
         }
         return lines
+    }
+}
+
+extension OperationOutputs {
+    /// Returns a gate's reported value as the Swift literal a `.rarely(…)` takes: a string the report
+    /// prints bare gains its quotes.
+    ///
+    /// - Parameter rendered: A reading as the report prints it.
+    /// - Returns: `rendered` unchanged when it is already quoted, `nil`, a Boolean, or a number; otherwise
+    ///   `rendered` in quotes.
+    static func literal(_ rendered: String) -> String {
+        // The report prints a string bare only when it can't read as another kind of value.
+        let readsAsItself = rendered.hasPrefix("\"") || ["nil", "true", "false"].contains(rendered)
+            || Double(rendered) != nil
+        return readsAsItself ? rendered : "\"\(rendered)\""
     }
 }
 
