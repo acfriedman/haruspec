@@ -56,7 +56,9 @@ private final class MeteredGauge: Gauge {
         // takes a branch, the collection's emptiness another — all synthesized. Read unconditionally:
         // a domain declared on a read the golden template never reaches is an unmatchedDomain gate.
         let surcharge = value + meter.tariff().cents
-        let repeated = meter.lastFee() != nil || !meter.history().isEmpty
+        let lastFee = meter.lastFee()
+        let history = meter.history()
+        let repeated = lastFee != nil || !history.isEmpty
         if value > meter.threshold() {
             center.post(
                 name: .init("OverThreshold"),
@@ -79,7 +81,9 @@ private final class SilentGauge: Gauge {
 
     func add(value: Int) {
         let surcharge = value + meter.tariff().cents
-        let repeated = meter.lastFee() != nil || !meter.history().isEmpty
+        let lastFee = meter.lastFee()
+        let history = meter.history()
+        let repeated = lastFee != nil || !history.isEmpty
         if value > meter.threshold() {
             center.post(
                 name: .init("OverThreshold"),
@@ -119,11 +123,35 @@ final class DoubleTests: XCTestCase {
 
     func testACustomReturnComesFromTheDeclaredFactory() async {
         // tariff() -> Fee has no zero: the .generates factory builds it from seam reads, so the
-        // surcharge lands in the payload deterministically. lastFee() -> Fee? defaults nil and
-        // history() -> [Int] defaults empty with no declaration at all — "repeated" stays false.
+        // surcharge lands in the payload deterministically. lastFee() -> Fee? comes from the same
+        // factory, and history() -> [Int] defaults empty with no declaration at all.
         let verdict = await gauge().baselined(on: makeMeteredGauge).verify(candidate: makeMeteredGauge)
 
         XCTAssertEqual(verdict.verdict, .equivalent)
+    }
+
+    func testACollectionReturnIsEmptyUnlessTheSpecDeclaresItsFactory() async throws {
+        let plain = await gauge().baselined(on: makeMeteredGauge).record()
+        let declared = await gauge()
+            .generates([Int].self) { seams, key in
+                [Int(seams.int("\(key).first", default: 4)), 7]
+            }
+            .baselined(on: makeMeteredGauge)
+            .record()
+
+        XCTAssertEqual(try historyAnswer(in: plain), .array([]), "no factory: the empty collection")
+        XCTAssertEqual(try historyAnswer(in: declared), .array([.int(4), .int(7)]), "the declared factory's answer")
+    }
+
+    /// Returns what the double's ``Metering/history()`` answered in a plan's golden run.
+    ///
+    /// - Parameter plan: A recorded plan of the gauge spec.
+    /// - Returns: The payload of the first return the trace recorded for ``Metering/history()``.
+    /// - Throws: When the golden run recorded no such return.
+    private func historyAnswer(in plan: SpecPlan) throws -> CanonicalValue? {
+        let golden = try XCTUnwrap(plan.probes.first?.golden)
+        let answer = golden.events.first { $0.kind == .ret && $0.label == "Metering.history" }
+        return try XCTUnwrap(answer, "the golden run reads history()").payload
     }
 
     func testAFactoryFieldSweepsLikeAnyOtherSeam() async {
