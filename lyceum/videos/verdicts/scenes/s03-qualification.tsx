@@ -4,8 +4,9 @@ import { ROLE, useAppear } from "./shared";
 
 // Real output: `SpecVerdict.report()` rendered from Tests/SpecTests/Fixtures/diverged.result.json (the
 // README's promo-cart spec with ordering exploration on, recorded on the rounding cart and replayed
-// against one that truncates), quoted character for character. Scene 4 picks up this exact card, so its
-// geometry (`REPORT_CARD`) must not move. The chip under the card is the wording Qualification.swift
+// against one that truncates), quoted character for character except that the four outputs lines
+// (what each op answered) are elided as "…". Scene 4 picks up this exact card, so its geometry
+// (`REPORT_CARD`) must not move. The chip under the card is the wording Qualification.swift
 // renders for an audited, empty blind-spot list.
 
 export const REPORT = [
@@ -13,8 +14,9 @@ export const REPORT = [
   "  explored: 385 runs · all 7 orderings × 55 seam variants",
   "  stability: 3/3 identical replays",
   "  coverage: 100% of 4 declared boundaries · domain-swept 0%",
+  "  …",
   "  covered: PromoCart — 3 ops · 385 probes",
-  "  declared in: PromoCart ← RoundBugCart (HaruspecSpecTests/SpecPrototypeTests.swift)",
+  "  declared in: PromoCart ← RoundBugCart (no source)",
   "  seams: coffeeQty (2 positions) · boundary edges 8 of 8 scheduled · 47 combined (every seam at once)",
   "  blind spots: not audited — capture completeness is unmeasured; effect channels outside the recorded seams may exist",
   "  2 divergence(s):",
@@ -43,8 +45,8 @@ const CARD_BOTTOM = REPORT_CARD.top + CARD_H;
 /** The top of report line `i` (0-based). */
 const lineTop = (i: number) => BODY_TOP + i * LH;
 
-/** The qualification block: lines 2 to 8. */
-const BLOCK = [1, 2, 3, 4, 5, 6, 7];
+/** The qualification block: lines 2 to 9, the elided outputs line among them. */
+const BLOCK = [1, 2, 3, 4, 5, 6, 7, 8];
 /** The part of the coverage line that stays dim. */
 const DIM_TAIL = " · domain-swept 0%";
 
@@ -108,7 +110,7 @@ const CHIP_SIZE = 26;
 const CHIP_CHAR = CHIP_SIZE * MONO_ADVANCE;
 const CHIP_PAD = 22;
 const CHIP_LH = 40;
-/** The chip's text starts under line 8's "blind spots:". */
+/** The chip's text starts under line 9's "blind spots:". */
 const CHIP_LEFT = TEXT_LEFT + 2 * CHAR - CHIP_PAD - 3;
 const CHIP_TOP = CARD_BOTTOM + 44;
 const CHIP_W = CHIP.length * CHIP_CHAR + 2 * CHIP_PAD + 6;
@@ -165,10 +167,10 @@ export const Qualification: React.FC = () => {
       [explored, lineTop(1)],
       [stability, lineTop(2)],
       [coverage, lineTop(3)],
-      [covered, lineTop(4)],
-      [declared, lineTop(5)],
-      [seams, lineTop(6)],
-      [blind, lineTop(7)],
+      [covered, lineTop(5)],
+      [declared, lineTop(6)],
+      [seams, lineTop(7)],
+      [blind, lineTop(8)],
     ],
     0.45,
   );
@@ -196,7 +198,7 @@ export const Qualification: React.FC = () => {
     );
   };
 
-  const box = inLine(7, "not audited");
+  const box = inLine(8, "not audited");
 
   return (
     <div style={{ position: "absolute", inset: 0, opacity: cardIn }}>
@@ -282,25 +284,25 @@ export const Qualification: React.FC = () => {
       )}
 
       <Svg>
-        {/* A bracket gathers lines 2 to 8 as "the qualification block". */}
-        <Line from={[112, lineTop(1) + 6]} to={[112, lineTop(8) - 6]} at={qual} out={explored} dur={0.5} color={C.dim} width={3} />
+        {/* A bracket gathers lines 2 to 9 as "the qualification block". */}
+        <Line from={[112, lineTop(1) + 6]} to={[112, lineTop(9) - 6]} at={qual} out={explored} dur={0.5} color={C.dim} width={3} />
         <Line from={[112, lineTop(1) + 6]} to={[122, lineTop(1) + 6]} at={qual} out={explored} dur={0.3} color={C.dim} width={3} />
-        <Line from={[112, lineTop(8) - 6]} to={[122, lineTop(8) - 6]} at={qual} out={explored} dur={0.3} color={C.dim} width={3} />
+        <Line from={[112, lineTop(9) - 6]} to={[122, lineTop(9) - 6]} at={qual} out={explored} dur={0.3} color={C.dim} width={3} />
         {/* "Not audited" gets a grey box. */}
-        <Box x={box.left + box.width / 2} y={lineTop(7) + LH / 2} w={box.width + 8} h={LH - 6} at={notAudited} out={settle} dur={0.5} color={C.dim} fill={`${C.dim}2A`} r={6} width={2.5} />
+        <Box x={box.left + box.width / 2} y={lineTop(8) + LH / 2} w={box.width + 8} h={LH - 6} at={notAudited} out={settle} dur={0.5} color={C.dim} fill={`${C.dim}2A`} r={6} width={2.5} />
       </Svg>
 
       {/* Line 1: the banner, red. */}
       <ReportLine i={0} color={ROLE.diverged} opacity={1} weight={600} shadow={flare > 0 ? `0 0 ${18 * flare}px ${ROLE.diverged}` : undefined} />
 
-      {/* Lines 2 to 8 start dim and brighten, top to bottom, on "qualification block". */}
+      {/* Lines 2 to 9 start dim and brighten, top to bottom, on "qualification block". */}
       {BLOCK.map((i, k) => {
         const b = prog(frame, qual + s(0.08 * k), 0.4, fps);
         const tail = REPORT[i].endsWith(DIM_TAIL);
         return (
           <React.Fragment key={i}>
             <ReportLine i={i} color={dimStyle.color} opacity={dimStyle.opacity * (1 - b)} />
-            <ReportLine i={i} color={C.text} opacity={b}>
+            <ReportLine i={i} color={REPORT[i].trim() === "…" ? C.dim : C.text} opacity={b}>
               {tail ? (
                 <>
                   {REPORT[i].slice(0, -DIM_TAIL.length)}
@@ -312,9 +314,9 @@ export const Qualification: React.FC = () => {
         );
       })}
 
-      {/* Lines 9 to 13 stay dim until scene 4. */}
-      {REPORT.slice(8).map((_, k) => (
-        <ReportLine key={k} i={8 + k} color={dimStyle.color} opacity={dimStyle.opacity} />
+      {/* Lines 10 to 14 stay dim until scene 4. */}
+      {REPORT.slice(9).map((_, k) => (
+        <ReportLine key={k} i={9 + k} color={dimStyle.color} opacity={dimStyle.opacity} />
       ))}
 
       {/* The spoken substrings underline in turn. */}
@@ -324,12 +326,12 @@ export const Qualification: React.FC = () => {
       <Underline line={2} needle="3/3" at={replays} out={coverage} />
       <Underline line={2} needle="identical replays" at={identical} out={coverage} />
       <Underline line={3} needle="100% of 4 declared boundaries" at={everyBoundary} out={covered} />
-      <Underline line={4} needle="PromoCart" at={theClass} out={declared} />
-      <Underline line={4} needle="3 ops" at={operations} out={declared} />
-      <Underline line={6} needle="coffeeQty" at={varied} out={blind} />
-      <Underline line={6} needle="2 positions" at={readings} out={blind} />
-      <Underline line={6} needle="8 of 8 scheduled" at={boundaryValues} out={blind} />
-      <Underline line={6} needle="47 combined" at={ran} out={blind} />
+      <Underline line={5} needle="PromoCart" at={theClass} out={declared} />
+      <Underline line={5} needle="3 ops" at={operations} out={declared} />
+      <Underline line={7} needle="coffeeQty" at={varied} out={blind} />
+      <Underline line={7} needle="2 positions" at={readings} out={blind} />
+      <Underline line={7} needle="8 of 8 scheduled" at={boundaryValues} out={blind} />
+      <Underline line={7} needle="47 combined" at={ran} out={blind} />
 
       {/* What an audited, empty list would print. */}
       {chipO > 0 && (

@@ -3,18 +3,20 @@ import { useScene, Svg, Arrow, Text, C, FONT, LINE_HEIGHT, MONO_ADVANCE, mix, pr
 import { Ordering, ROLE } from "./shared";
 
 // The report card is report() over Tests/SpecTests/Fixtures/diverged.result.json, as scene 3 ends on it,
-// quoted line for line. The code card quotes Tests/SpecTests/SpecPrototypeTests.swift, one line from each
-// cart. The grid's counts are the fixture's (385 runs, 36 failing); their arrangement is illustrative. The
-// live-campaign-check row is illustrative: generic operations, no real shrink. The fixture is a replay, so
-// its order is the recorded one.
+// quoted line for line, its four outputs lines elided as "…". The code card quotes
+// Tests/SpecTests/SpecPrototypeTests.swift, one line from each cart. The grid's counts are the fixture's
+// (385 runs, 203 failing); their arrangement is illustrative. The live-campaign-check row is
+// illustrative: generic operations, no real shrink. The fixture is a replay, so its order is the
+// recorded one.
 
 const REPORT = [
   "❌ DIVERGED  promo-cart.artifact → promo-cart.artifact",
   "  explored: 385 runs · all 7 orderings × 55 seam variants",
   "  stability: 3/3 identical replays",
   "  coverage: 100% of 4 declared boundaries · domain-swept 0%",
+  "  …",
   "  covered: PromoCart — 3 ops · 385 probes",
-  "  declared in: PromoCart ← RoundBugCart (HaruspecSpecTests/SpecPrototypeTests.swift)",
+  "  declared in: PromoCart ← RoundBugCart (no source)",
   "  seams: coffeeQty (2 positions) · boundary edges 8 of 8 scheduled · 47 combined (every seam at once)",
   "  blind spots: not audited — capture completeness is unmeasured; effect channels outside the recorded seams may exist",
   "  2 divergence(s):",
@@ -44,7 +46,7 @@ const CODE = [
   { text: "let discount = promo ? Int((Double(subtotal) * 0.10).rounded()) : 0", tag: "GoodCart (baseline)", color: ROLE.baseline },
   { text: "let discount = promo ? subtotal / 10 : 0 // BUG: truncates instead of rounding 10%", tag: "RoundBugCart (candidate)", color: ROLE.candidate },
 ];
-const CODE_CARD = { x: 80, top: 784, w: 1760, size: 24, header: 50, row: 46 };
+const CODE_CARD = { x: 80, top: 816, w: 1760, size: 24, header: 50, row: 46 };
 
 /** Chip rows, laid out exactly as the shared `Ordering` lays them out. */
 const CHIP = 26;
@@ -66,13 +68,13 @@ const ORDER_NTH = [0, 1, 0, 1, 0];
 const ORDER_Y = 182;
 const ORDER_ROW = chipLayout(ORDER);
 
-/** 385 runs as squares, 20 to a row; the chosen red sits level with line 10. */
+/** 385 runs as squares, 20 to a row; the chosen red sits level with line 11. */
 const GRID = { cols: 20, pitch: 28, cell: 22, x: 1162, y: 213, count: 385 };
-const CHOSEN = 14 * GRID.cols + 1;
+const CHOSEN = 15 * GRID.cols + 1;
 const RED = (() => {
   const set = new Set<number>([CHOSEN]);
   let x = 20261011;
-  while (set.size < 36) {
+  while (set.size < 203) {
     x = (x * 16807) % 2147483647;
     set.add(x % GRID.count);
   }
@@ -145,14 +147,14 @@ export const Diverged: React.FC = () => {
   // ── The report card ─────────────────────────────────────────────────────────────────────────────
   const dimBlock = P(below, 0.8);
   const brightRed = P(aRed, 0.8);
-  const bright = (i: number) => (i === 0 ? 1 : i <= 7 ? 1 - dimBlock : brightRed);
+  const bright = (i: number) => (i === 0 ? 1 : i <= 8 ? 1 - dimBlock : brightRed);
 
   const HL: Record<number, [number, number | undefined][]> = {
-    8: [[twoDiv, total]],
-    9: [[total, failingOrder], [informative, liveCheck]],
-    10: [[retVal, failingOrder]],
-    11: [[failingOrder, counter], [replay, undefined]],
-    12: [[counter, keeps]],
+    9: [[twoDiv, total]],
+    10: [[total, failingOrder], [informative, liveCheck]],
+    11: [[retVal, failingOrder]],
+    12: [[failingOrder, counter], [replay, undefined]],
+    13: [[counter, keeps]],
   };
   const hl = (i: number) =>
     Math.min(1, (HL[i] ?? []).reduce((acc, [on, off]) => acc + P(on, 0.4) * visibility(frame, fps, undefined, off, 0.4), 0));
@@ -178,8 +180,8 @@ export const Diverged: React.FC = () => {
         </>
       );
     }
-    if (i === 9 || i === 10) {
-      const p = P(i === 9 ? total : retVal, 0.5);
+    if (i === 10 || i === 11) {
+      const p = P(i === 10 ? total : retVal, 0.5);
       const a = ln.indexOf("1798");
       const b = ln.indexOf("1799");
       return (
@@ -192,7 +194,7 @@ export const Diverged: React.FC = () => {
         </>
       );
     }
-    if (i === 12) {
+    if (i === 13) {
       const k = ln.indexOf("coffeeQty");
       return (
         <>
@@ -273,7 +275,7 @@ export const Diverged: React.FC = () => {
             right: 0,
             top: RC.header + RC.pad + LH,
             width: 180,
-            height: 7 * LH,
+            height: 8 * LH,
             background: `linear-gradient(to right, ${C.surface}00, ${C.surface} 70%)`,
             opacity: narrowed,
           }}
@@ -285,13 +287,13 @@ export const Diverged: React.FC = () => {
   // "+1¢": one bracket pinned to both divergence lines, just past their "1799".
   const centP = P(cent, 0.5);
   const bx = TEXT_LEFT + 62 * CH;
-  const y9 = lineY(9);
-  const y10 = lineY(10);
+  const yTotal = lineY(10);
+  const yValue = lineY(11);
   const centTag = centP > 0 && (
     <>
       <Svg opacity={centP}>
         <path
-          d={`M ${bx} ${y9 - 12} L ${bx + 8} ${y9 - 12} L ${bx + 8} ${y10 + 12} L ${bx} ${y10 + 12} M ${bx + 8} ${(y9 + y10) / 2} L ${bx + 16} ${(y9 + y10) / 2}`}
+          d={`M ${bx} ${yTotal - 12} L ${bx + 8} ${yTotal - 12} L ${bx + 8} ${yValue + 12} L ${bx} ${yValue + 12} M ${bx + 8} ${(yTotal + yValue) / 2} L ${bx + 16} ${(yTotal + yValue) / 2}`}
           fill="none"
           stroke={ROLE.candidate}
           strokeWidth={3}
@@ -302,7 +304,7 @@ export const Diverged: React.FC = () => {
         style={{
           position: "absolute",
           left: bx + 22,
-          top: (y9 + y10) / 2,
+          top: (yTotal + yValue) / 2,
           transform: `translate(0, -50%) scale(${mix(0.7, 1, centP)})`,
           transformOrigin: "left center",
           fontFamily: FONT.mono,
@@ -404,14 +406,14 @@ export const Diverged: React.FC = () => {
     </div>
   );
 
-  // ── The failing order: line 12's labels lift into chips above the card ──────────────────────────
+  // ── The failing order: line 13's labels lift into chips above the card ──────────────────────────
   const ghosts = ORDER.map((op, i) => {
     const t = lifts[i];
     if (frame < t) return null;
     const p = P(t, 0.5);
     const o = 1 - P(t + s(0.4), 0.3);
     if (o <= 0) return null;
-    const from = { x: TEXT_LEFT + (col(11, op, ORDER_NTH[i]) + op.length / 2) * CH, y: lineY(11) };
+    const from = { x: TEXT_LEFT + (col(12, op, ORDER_NTH[i]) + op.length / 2) * CH, y: lineY(12) };
     const to = { x: RC.x + ORDER_ROW.centers[i], y: ORDER_Y };
     return (
       <div
@@ -496,7 +498,7 @@ export const Diverged: React.FC = () => {
         opacity: gridO * P(keeps + s(0.6), 0.5),
       }}
     >
-      385 runs<span style={{ color: ROLE.diverged, opacity: P(failingCase + s(0.4), 0.5) }}> · 36 failing</span>
+      385 runs<span style={{ color: ROLE.diverged, opacity: P(failingCase + s(0.4), 0.5) }}> · 203 failing</span>
     </div>
   );
 
@@ -599,7 +601,7 @@ export const Diverged: React.FC = () => {
 
       {grid}
       <Svg>
-        <Arrow from={[chosen.x - GRID.cell * 1.2 - 10, chosen.y]} to={[RC.x + RC.narrow + 10, lineY(9)]} at={informative + s(0.3)} out={liveCheck} dur={0.5} color={ROLE.diverged} width={3} />
+        <Arrow from={[chosen.x - GRID.cell * 1.2 - 10, chosen.y]} to={[RC.x + RC.narrow + 10, lineY(10)]} at={informative + s(0.3)} out={liveCheck} dur={0.5} color={ROLE.diverged} width={3} />
       </Svg>
       {gridCaption}
 
