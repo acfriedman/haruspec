@@ -45,7 +45,7 @@ sources:
 # The one file this video explains.
 explains: "docs/seams.md"
 verified:
-  ".": "dc6f13fe1e6b"
+  ".": "2b8cf65e3f18"
   example-xcode-migration: "c177f1d3f947"
 ---
 
