@@ -88,6 +88,80 @@ public struct FieldSeams {
             return false
         }
     }
+
+    /// Returns a flag field whose `rare` value is drawn only rarely, so the code past a guard on it
+    /// gets most of the draws.
+    ///
+    /// - Parameters:
+    ///   - field: The field's name, keyed `<Type>.<field>`.
+    ///   - rare: The truth value drawn rarely; the other is what the golden run reads.
+    ///   - share: The fraction of random draws that read `rare`, strictly between 0 and 1.
+    /// - Returns: The field's value.
+    /// - Precondition: `share` is strictly between 0 and 1.
+    public func bool(_ field: String, rarely rare: Bool, share: Double = SeamDomain.rareShare) -> Bool {
+        let key = "\(prefix).\(field)"
+        switch mode {
+        case let .live(context): return context.bool(key, default: !rare)
+        case let .discovery(collector):
+            collector.register(key, SeamDomain.bool.rarely(RareValue(booleanLiteral: rare), share: share))
+            return !rare
+        }
+    }
+
+    /// Returns an integer field whose `rare` values are drawn only rarely.
+    ///
+    /// - Parameters:
+    ///   - field: The field's name, keyed `<Type>.<field>`.
+    ///   - range: The integers the field takes, inclusive.
+    ///   - rare: The integers drawn rarely, inside `range`.
+    ///   - share: The fraction of random draws that read a rare value, strictly between 0 and 1.
+    /// - Returns: The field's value.
+    /// - Precondition: `rare` overlaps `range` without covering it, and `share` is strictly between 0
+    ///   and 1.
+    public func int(
+        _ field: String,
+        in range: ClosedRange<Int64>,
+        rarely rare: ClosedRange<Int>,
+        share: Double = SeamDomain.rareShare
+    ) -> Int64 {
+        let key = "\(prefix).\(field)"
+        let domain = SeamDomain.int(range).rarely(rare, share: share)
+        var golden = range.lowerBound
+        if case let .int(value) = domain.interiorValues.first {
+            golden = value
+        }
+        switch mode {
+        case let .live(context): return context.int(key, default: golden)
+        case let .discovery(collector): collector.register(key, domain); return golden
+        }
+    }
+
+    /// Returns a string field whose `rare` choices are drawn only rarely.
+    ///
+    /// - Parameters:
+    ///   - field: The field's name, keyed `<Type>.<field>`.
+    ///   - choices: The strings the field takes; must not be empty.
+    ///   - rare: The choices drawn rarely, each one of `choices`, leaving at least one common.
+    ///   - share: The fraction of random draws that read a rare choice, strictly between 0 and 1.
+    /// - Returns: The field's value.
+    /// - Precondition: `choices` is non-empty, every `rare` value is a choice, at least one choice is
+    ///   not rare, and `share` is strictly between 0 and 1.
+    public func string(
+        _ field: String,
+        oneOf choices: [String],
+        rarely rare: [String],
+        share: Double = SeamDomain.rareShare
+    ) -> String {
+        precondition(!choices.isEmpty, "\"\(field)\" declares no choices — a domain must contain a value")
+        let key = "\(prefix).\(field)"
+        let common = choices.first { !rare.contains($0) } ?? choices[0]
+        switch mode {
+        case let .live(context): return context.string(key, default: common)
+        case let .discovery(collector):
+            collector.register(key, SeamDomain.oneOf(choices).rarely(rare.map { RareValue($0) }, share: share))
+            return common
+        }
+    }
 }
 
 /// Where a declaration-time dry run deposits the domains its field reads declared.

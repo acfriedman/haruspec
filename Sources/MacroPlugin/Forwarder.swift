@@ -114,17 +114,21 @@ enum ForwarderEmitter {
         // by internal name — reproducing the imported call, IUOs and all, with no unwrap. A completion
         // block is swapped for one that records the delivery, then hands it on.
         let completion = CompletionBlock.of(function)
+        let effects = function.signature.effectSpecifiers
+        let isAsync = effects?.asyncSpecifier != nil
         let forwarded = function.signature.parameterClause.parameters.map { param -> String in
             let external = param.firstName.text
             var internalName = (param.secondName ?? param.firstName).text
             if internalName == completion?.name {
                 internalName = "__oracleRecording"
+            } else if isAsync {
+                // Read out of its box where it is handed on, so a non-Sendable argument is never
+                // captured by the recording closure as a plain value.
+                internalName = "__oracleArg_\(internalName).value"
             }
             return external == "_" ? internalName : "\(external): \(internalName)"
         }.joined(separator: ", ")
 
-        let effects = function.signature.effectSpecifiers
-        let isAsync = effects?.asyncSpecifier != nil
         let isThrows = effects?.throwsClause != nil
         let prefix = "\(isThrows ? "try " : "")\(isAsync ? "await " : "")"
         let call = "\(prefix)__wrapped.\(function.name.text)(\(forwarded))"
@@ -146,12 +150,11 @@ enum ForwarderEmitter {
             isolationExpression: isAsync ? "__oracleIsolation" : nil
         )
         if isAsync {
-            // Arguments cross into the wrapped isolation by capture. They are the caller's values,
-            // handed to the conformer exactly as an un-forwarded call would hand them, so the
-            // compiler's sending check is answered here rather than pushed onto every conformer.
+            // Arguments cross into the wrapped isolation boxed (see `ForwardedArgument`), which
+            // compiles without a warning whether or not an argument's type is Sendable.
             let names = function.signature.parameterClause.parameters.map { ($0.secondName ?? $0.firstName).text }
-            let launder = names.map { "nonisolated(unsafe) let __oracleArg_\($0) = \($0)\n" }.joined()
-            let rebind = names.map { "let \($0) = __oracleArg_\($0)\n" }.joined()
+            let launder = names.map { "let __oracleArg_\($0) = ForwardedArgument(\($0))\n" }.joined()
+            let rebind = names.map { "let \($0) = __oracleArg_\($0).value\n" }.joined()
             let signature = "func __oracleForward(__oracleIsolation: isolated (any Actor)?) async "
                 + "\(isThrows ? "throws " : "")-> \(returnType ?? "Void")"
             let hop = "\(prefix)__oracleForward(__oracleIsolation: (__wrapped as? any Actor) ?? #isolation)"
