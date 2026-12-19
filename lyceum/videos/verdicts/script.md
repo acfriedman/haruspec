@@ -47,7 +47,7 @@ sources:
 # The one file this video explains.
 explains: "docs/verdicts.md"
 verified:
-  ".": "dc6f13fe1e6b"
+  ".": "6553d4488ad8"
   example-xcode-migration: "c177f1d3f947"
 ---
 
