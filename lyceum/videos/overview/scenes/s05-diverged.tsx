@@ -3,8 +3,8 @@ import { useScene, Fade, Line, Svg, C, FONT, MONO_ADVANCE, mix, prog, track } fr
 import { ROLE, VERDICT, useAppear } from "./shared";
 
 // Real lines: the two discount lines are from Tests/SpecTests/SpecPrototypeTests.swift; the report is
-// the README's At a glance output (a live `verify(candidate:)` run), abridged: the stability, seams
-// and failing-order lines are left out.
+// the README's At a glance output (a live `verify(candidate:)` run), abridged: the stability,
+// outputs, seams and failing-order lines are left out.
 
 const LEGACY = "let discount = promo ? Int((Double(subtotal) * 0.10).rounded()) : 0";
 const PORT = "let discount = promo ? subtotal / 10 : 0";

@@ -1,7 +1,7 @@
 ---
 title: "Haruspec in five minutes"
 status: draft 1
-updated: 2026-10-11
+updated: 2026-12-12
 # Written form → spoken form, applied only to the text sent to the voice.
 pronounce: {}
 # Subtitles: a track viewers turn on, or `captions: burned` to draw them into the picture.
@@ -30,7 +30,7 @@ sources:
 
 # The one file this video explains.
 explains: "README.md"
-verified: "b2f1975473ac"
+verified: "87ceec4ce1d1"
 ---
 
 <!--
@@ -60,7 +60,8 @@ first scene is never narrated.
     continuous integration or pull request gate claims.
   - At a glance: the README's snippet and output were regenerated on 2026-10-11 from a live
     `verify(candidate:)` run of exactly that spec (it gained `Ordering(max: 10)`). The report card
-    shows those real lines, abridged: the stability, seams and failing-order lines are left out.
+    shows those real lines, abridged: the stability, seams and failing-order lines are left out,
+    and so is the per-operation outputs section the report prints after coverage.
   - Narration says "equivalent", "diverged", "cannot verify", "unstable" in lowercase; the screen
     uses caps. Narration never says "README" (all caps): it says "the project's front page" or
     nothing.
@@ -216,8 +217,8 @@ should cost.
 > ten", a slider "coffeeQty" sweeps 1 to 20 across the band.
 > On "diverged", the top band slides up and out and a terminal card writes on, line by line, filling
 > the frame (x 80 to 1840). Real lines from the README's At a glance output (a live
-> `verify(candidate:)` run of exactly the spec in scene 4), abridged (the stability, "seams" and
-> failing-order lines are left out):
+> `verify(candidate:)` run of exactly the spec in scene 4), abridged (the stability, "outputs",
+> "seams" and failing-order lines are left out):
 > ```text
 > ❌ DIVERGED  promo-cart → promo-cart
 >   explored: 384 runs · all 6 orderings × 64 seam variants
