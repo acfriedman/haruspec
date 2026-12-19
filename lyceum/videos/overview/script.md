@@ -30,7 +30,7 @@ sources:
 
 # The one file this video explains.
 explains: "README.md"
-verified: "dc6f13fe1e6b"
+verified: "87ceec4ce1d1"
 ---
 
 <!--
