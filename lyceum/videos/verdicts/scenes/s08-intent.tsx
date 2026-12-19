@@ -7,7 +7,8 @@ import { ROLE, VERDICT, Verdict, useAppear } from "./shared";
 // offer is LocalCheckOutcome.swift's, simplified: the spec is shown as `Cart`, the name an unnamed
 // Spec<Cart> takes today. The file section is what IntentDocument.swift writes on a save; its three HTML
 // comment markers (begin, evidence, end) are drawn as grey rules. The August banner is scene 1's, quoted
-// from commit 90614a6; the faint block is scene 3's qualification block (diverged.result.json).
+// from commit 90614a6; the faint block is scene 3's qualification block (diverged.result.json), its
+// outputs lines elided as "…" there too.
 
 const DECL = 'Changes("LoyaltyPointsEarned", field: "points").increases().only(in: "checkout")';
 const OFFER = [
@@ -24,8 +25,9 @@ const QUALIFICATION = [
   "  explored: 385 runs · all 7 orderings × 55 seam variants",
   "  stability: 3/3 identical replays",
   "  coverage: 100% of 4 declared boundaries · domain-swept 0%",
+  "  …",
   "  covered: PromoCart — 3 ops · 385 probes",
-  "  declared in: PromoCart ← RoundBugCart (HaruspecSpecTests/SpecPrototypeTests.swift)",
+  "  declared in: PromoCart ← RoundBugCart (no source)",
   "  seams: coffeeQty (2 positions) · boundary edges 8 of 8 scheduled · 47 combined (every seam at once)",
   "  blind spots: not audited — capture completeness is unmeasured; effect channels outside the recorded seams may exist",
 ];

@@ -1,7 +1,7 @@
 ---
 title: "Verdicts: what a green proves"
 status: draft 1
-updated: 2026-10-11
+updated: 2026-12-12
 # Written form → spoken form, applied only to the text sent to the voice.
 pronounce: {}
 # Subtitles: a track viewers turn on, or `captions: burned` to draw them into the picture.
@@ -17,6 +17,7 @@ sources:
   - Sources/Spec/SpecVerdict.swift (stability applied above coverage, so disagreeing runs flip any verdict to unstable)
   - Sources/Spec/SpecTerminalReport.swift (the report's line order, divergence, failing order and counterexample lines)
   - Sources/Spec/Qualification.swift (the qualification block's fields and wording, not audited versus an empty list)
+  - Sources/Spec/OutputSpread.swift (the outputs lines, elided from the report cards)
   - Sources/Spec/Exploration.swift (the explored line)
   - Sources/Spec/Stability.swift (three replays by default, the run-to-run delta, the baseline self-check)
   - Sources/Spec/UncontrolledSeam.swift (the uncontrolled seams line and its remedies)
@@ -46,7 +47,7 @@ sources:
 # The one file this video explains.
 explains: "docs/verdicts.md"
 verified:
-  ".": "b2f1975473ac"
+  ".": "6553d4488ad8"
   example-xcode-migration: "c177f1d3f947"
 ---
 
@@ -72,7 +73,8 @@ first scene is never narrated.
 - **Notes:**
   - Real output only. The qualification block and divergence in scenes 3 and 4 are `report()`
     rendered from `Tests/SpecTests/Fixtures/diverged.result.json` by reading
-    `SpecTerminalReport.swift`, `Qualification.swift`, `Exploration.swift` and `Stability.swift`.
+    `SpecTerminalReport.swift`, `Qualification.swift`, `Exploration.swift` and `Stability.swift`, with
+    the four outputs lines (`OutputSpread.swift`) elided as one "…" line.
     The README's "At a glance" is a trimmed version of that same artifact (it drops the
     `declared in:` line and the combined-variants clause); use the full rendering.
   - The fixture is a replay (three passes, order as recorded). Don't say its order was shrunk, and
@@ -147,17 +149,19 @@ zero is a pass.
 ## 03 · qualification — What the block claims
 
 > Visual: A report card fills the frame (80 px margins), titled
-> "Tests/SpecTests/Fixtures/diverged.result.json · report()". Exact: `SpecVerdict.report()` rendered
-> from the fixture: the README's promo-cart spec with ordering exploration on, recorded on the
-> rounding cart and replayed against one that truncates. Monospace 22 px; the banner red; lines 2 to
-> 8 bright, lines 9 to 13 dimmed until the next scene:
+> "Tests/SpecTests/Fixtures/diverged.result.json · report()". Exact, except that the four outputs
+> lines after the coverage line are elided as one grey "…": `SpecVerdict.report()` rendered from the
+> fixture: the README's promo-cart spec with ordering exploration on, recorded on the rounding cart
+> and replayed against one that truncates. Monospace 22 px; the banner red; lines 2 to 9 bright,
+> lines 10 to 14 dimmed until the next scene:
 > ```text
 > ❌ DIVERGED  promo-cart.artifact → promo-cart.artifact
 >   explored: 385 runs · all 7 orderings × 55 seam variants
 >   stability: 3/3 identical replays
 >   coverage: 100% of 4 declared boundaries · domain-swept 0%
+>   …
 >   covered: PromoCart — 3 ops · 385 probes
->   declared in: PromoCart ← RoundBugCart (HaruspecSpecTests/SpecPrototypeTests.swift)
+>   declared in: PromoCart ← RoundBugCart (no source)
 >   seams: coffeeQty (2 positions) · boundary edges 8 of 8 scheduled · 47 combined (every seam at once)
 >   blind spots: not audited — capture completeness is unmeasured; effect channels outside the recorded seams may exist
 >   2 divergence(s):
@@ -169,9 +173,9 @@ zero is a pass.
 > A highlight bar steps down the block as each label is spoken. On "Explored", line 2; "385 runs",
 > "all 7 orderings" and "55 seam variants" underline in turn on "almost four hundred runs", "all seven
 > orderings" and "fifty-five sets of seam values". On "Stability", line 3. On "Coverage", line 4
-> ("domain-swept 0%" stays dim). On "Covered", line 5; on "where they're declared", line 6. On
-> "Seams", line 7, with "2 positions", "8 of 8 scheduled" and "47 combined" underlining in turn. On
-> "blind spots", line 8. On "Not audited", the words "not audited" get a grey box. On "An empty
+> ("domain-swept 0%" stays dim). On "Covered", line 6; on "where they're declared", line 7. On
+> "Seams", line 8, with "2 positions", "8 of 8 scheduled" and "47 combined" underlining in turn. On
+> "blind spots", line 9. On "Not audited", the words "not audited" get a grey box. On "An empty
 > list", a chip slides in under the card with the wording Qualification.swift renders for an audited,
 > empty list: `blind spots: audited — no blind spots declared`.
 
@@ -188,9 +192,9 @@ be a claim: someone looked, and found nothing.
 
 ## 04 · diverged — Reading a red
 
-> Visual: The same card; lines 2 to 8 dim, lines 9 to 13 brighten. On "the checkout event's total",
-> line 10 highlights, its "1798" turning baseline blue and "1799" candidate pink; on "checkout's
-> return value", line 11 does the same. On "one cent higher", a small pink "+1¢" tag pins to both
+> Visual: The same card; lines 2 to 9 dim, lines 10 to 14 brighten. On "the checkout event's total",
+> line 11 highlights, its "1798" turning baseline blue and "1799" candidate pink; on "checkout's
+> return value", line 12 does the same. On "one cent higher", a small pink "+1¢" tag pins to both
 > lines. On "truncates", a two-line code card slides in at the right, titled
 > "Tests/SpecTests/SpecPrototypeTests.swift" (exact lines, one from each cart):
 > ```swift
@@ -198,14 +202,14 @@ be a claim: someone looked, and found nothing.
 > let discount = promo ? subtotal / 10 : 0 // BUG: truncates instead of rounding 10%
 > ```
 > the first line edged blue and tagged "GoodCart (baseline)", the second edged pink and tagged
-> "RoundBugCart (candidate)". On "the failing order", line 12 highlights and its five labels lift
-> into a row of chips above the card. On "counterexample", line 13 highlights and
+> "RoundBugCart (candidate)". On "the failing order", line 13 highlights and its five labels lift
+> into a row of chips above the card. On "counterexample", line 14 highlights and
 > "coffeeQty=1,1" underlines. On "keeps every failing case", the card shrinks left and a grid of 385
-> small squares fills the right, grey, with 36 of them turning red (the fixture's failing cases); on
-> "the most informative one", one red square enlarges and links to line 10. On "shrinks the order", a
+> small squares fills the right, grey, with 203 of them turning red (the fixture's failing cases); on
+> "the most informative one", one red square enlarges and links to line 11. On "shrinks the order", a
 > separate illustrative chip row labelled "live campaign check" greys out chips one at a time, each
 > drop checked against a small red "still diverges" tick (illustrative, no real shrink shown). On "the
-> order it recorded", the row from line 12 returns with the caption "replay: as recorded".
+> order it recorded", the row from line 13 returns with the caption "replay: as recorded".
 
 Below the block, a red says what changed. Two divergences: the checkout event's total and checkout's
 return value, each one cent higher in the candidate. The port truncates a discount the old code
@@ -222,8 +226,8 @@ it recorded.
 
 > Visual: An amber-bannered card, titled "Tests/SpecTests/UnmatchedDomainTests.swift · report()".
 > Excerpt: lines rendered exactly by reading SpecTerminalReport.swift and Qualification.swift for the
-> test's `unmatched.typo` spec against its refactored cart; the covered, declared-in and blind-spots
-> lines are elided as "…":
+> test's `unmatched.typo` spec against its refactored cart; the outputs, covered, declared-in and
+> blind-spots lines are elided as "…":
 > ```text
 > ⚠️ CANNOT-VERIFY  unmatched.typo → unmatched.typo
 >   explored: 1 run · all 1 ordering
