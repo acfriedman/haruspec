@@ -39,6 +39,21 @@ public indirect enum SeamDomain: Sendable {
     /// all-low and all-high variants read what the wrapped domain reads. One random draw in four is
     /// missing.
     case optional(SeamDomain)
+    /// The base domain with some of its values drawn rarely — the early-return values a guard tests
+    /// for, made rare so the code past the guard gets most of the draws. Declare it with
+    /// ``rarely(_:share:)``.
+    ///
+    /// The rare values take `share` of the random draws together and the rest of the base domain
+    /// the remainder. The edges are the base domain's plus every rare value, so each is still tried
+    /// at least once, and the interior lists the common values first, so the golden template reads
+    /// one of them.
+    case rare(SeamDomain, RareValues, share: Double)
+    /// A categorical domain whose values are drawn in proportion to their weights. Declare it with
+    /// ``weighted(_:)``.
+    ///
+    /// Every value is an edge, as in ``anyOf(_:)``; the interior lists the heaviest first, so the
+    /// golden template reads it, and the ends are the first and last values as declared.
+    case weightedValues([WeightedValue])
 
     /// Draws one reading from the domain.
     ///
@@ -58,6 +73,10 @@ public indirect enum SeamDomain: Sendable {
             .double(Self.logUniform(in: range, using: &rng))
         case let .optional(wrapped):
             UInt64.random(in: 0 ..< 4, using: &rng) == 0 ? .null : wrapped.sample(using: &rng)
+        case let .rare(base, rare, share):
+            Self.sample(base, avoiding: rare, share: share, using: &rng)
+        case let .weightedValues(weights):
+            Self.sample(weights, using: &rng)
         }
     }
 
@@ -105,6 +124,49 @@ public indirect enum SeamDomain: Sendable {
             value = -value
         }
         return Swift.min(Swift.max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// Returns a draw that is rare with probability `share`, and otherwise a draw of `base` that is
+    /// not rare.
+    ///
+    /// - Parameters:
+    ///   - base: The domain the common values are drawn from.
+    ///   - rare: The values drawn only rarely.
+    ///   - share: The probability of a rare draw.
+    ///   - rng: The generator to draw from, advanced by the draw.
+    /// - Returns: A value of `base`.
+    private static func sample(
+        _ base: SeamDomain,
+        avoiding rare: RareValues,
+        share: Double,
+        using rng: inout SplitMix64
+    ) -> CanonicalValue {
+        if Double.random(in: 0 ..< 1, using: &rng) < share {
+            return rare.sample(using: &rng)
+        }
+        // Rejection: a declaration leaves common values by construction, so this ends quickly.
+        var draw = base.sample(using: &rng)
+        for _ in 0 ..< 256 where rare.contains(draw) {
+            draw = base.sample(using: &rng)
+        }
+        return draw
+    }
+
+    /// Returns a value drawn in proportion to its weight.
+    ///
+    /// - Parameters:
+    ///   - weights: The values and their positive weights.
+    ///   - rng: The generator to draw from, advanced by the draw.
+    /// - Returns: One of the values.
+    private static func sample(_ weights: [WeightedValue], using rng: inout SplitMix64) -> CanonicalValue {
+        var remaining = Double.random(in: 0 ..< weights.reduce(0) { $0 + $1.weight }, using: &rng)
+        for entry in weights {
+            if remaining < entry.weight {
+                return entry.value
+            }
+            remaining -= entry.weight
+        }
+        return weights[weights.count - 1].value
     }
 
     /// Where the fractional decade ladder bottoms out: per-mille scale, below which differences
@@ -167,6 +229,10 @@ public extension SeamDomain {
         case let .optional(wrapped):
             // Missing first, so the first round of a truncated schedule still reaches it.
             return orderedUnique([.null] + wrapped.boundaryValues)
+        case let .rare(base, rare, _):
+            return orderedUnique(base.boundaryValues + rare.edges)
+        case let .weightedValues(weights):
+            return orderedUnique(weights.map(\.value))
         }
     }
 
@@ -222,6 +288,22 @@ public extension SeamDomain {
             return orderedUnique(middles.filter(range.contains).map(CanonicalValue.double))
         case let .optional(wrapped):
             return wrapped.interiorValues
+        case let .rare(base, rare, _):
+            let interior = base.interiorValues
+            var common = interior.filter { !rare.contains($0) }
+            // The golden reads the first common value; an interior that is all rare borrows an edge.
+            if common.isEmpty, let edge = base.boundaryValues.first(where: { !rare.contains($0) }) {
+                common = [edge]
+            }
+            return orderedUnique(common + interior.filter(rare.contains))
+        case let .weightedValues(weights):
+            // Heaviest first, ties in declared order, so the golden reads the most likely value.
+            let ranked = weights.enumerated().sorted { left, right in
+                left.element.weight == right.element.weight
+                    ? left.offset < right.offset
+                    : left.element.weight > right.element.weight
+            }
+            return ranked.map(\.element.value)
         }
     }
 
@@ -240,7 +322,8 @@ public extension SeamDomain {
         case let .anyOf(values): (values.first ?? .null, values.last ?? .null)
         case let .intMagnitudes(range): (.int(range.lowerBound), .int(range.upperBound))
         case let .doubleMagnitudes(range): (.double(range.lowerBound), .double(range.upperBound))
-        case let .optional(wrapped): wrapped.extremes
+        case let .optional(wrapped), let .rare(wrapped, _, _): wrapped.extremes
+        case let .weightedValues(weights): (weights.first?.value ?? .null, weights.last?.value ?? .null)
         }
     }
 

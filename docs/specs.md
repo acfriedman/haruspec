@@ -169,6 +169,31 @@ A domain's type must match the argument's: `.oneOf("A", "B")` or `.oneOf([String
 or `.oneOf(1, 5, 10)` for any integer width, `.double(0 ... 1)` for a floating-point argument, and
 `.generated(Product.self)` for a model. Domains are plain values, so a shared vocabulary is a `let`.
 
+### Rare values
+
+Code returns early: a flag off, a `nil`, a zero count, an unknown code. Drawn uniformly, each such guard halves the
+runs that reach the code after it, so two flags leave a quarter of a campaign for the path that matters. Name the
+early-return value rare, and the rest of the domain gets most of the draws:
+
+```swift
+Amend("checkout").varying("express", over: .bool.rarely(false))
+Amend("applyPromo").varying("code", over: .oneOf("SAVE10", "save10", "NOPE").rarely("NOPE"))
+Amend("reserve").varying("quantity", over: .int(0 ... 9).rarely(...0))
+Seam("Pricing.discountRate", .optional(.double(0 ... 0.5)).rarely(nil))
+```
+
+The rare values take one draw in twenty together (`share:` changes that), the edge schedule still tries each of them,
+and the golden run reads a common value, so runs that vary only the order walk the deep path too. `rarely` takes
+values of the domain, or an integer band (`0 ... 2`, `...0`, `100...`); it traps on a value the domain never draws
+and on a declaration that leaves no value common. A model's field takes the same argument:
+`fields.bool("isMember", rarely: false)`.
+
+When "rare or not" is too coarse, `.weighted` gives each value its own weight, and the golden run reads the heaviest:
+`.weighted(["SAVE10": 6, "save10": 3, "NOPE": 1])`, `.weighted([true: 19, false: 1])`.
+
+The outputs block suggests the declaration. When one reading holds most of an op's answers to one value, the report
+names it: `→ make Pricing.isMember=false rare so more runs reach the other answers: .rarely(false) on its domain`.
+
 A model with no factory stays pending until you give it one. Conform it to `SeamGenerated`, and every operation
 that takes it derives through the factory:
 
@@ -248,7 +273,8 @@ Each run drives the baseline and the port once, with identical inputs. A spec de
    getting a draw before any gets a second, and a quarter of the sample breaks a declared `.after(_:)`.
 3. **Seam variants.** Each ordering is paired with fresh sets of seam values. Edge values come first (every value of
    a `oneOf`, the ends of a range, the ladder's rungs), alternating with variants that move every seam at once, so
-   a small budget drops random middles rather than edges.
+   a small budget drops random middles rather than edges. The rest are random draws, which favor a domain's common
+   values over its [rare ones](#rare-values).
 4. **The budget.** `Budget(runs:)` bounds the total. When the declared space is larger, both axes scale down by the
    same factor, because orderings and values find different bugs.
 5. **Settle schedules.** When the subject holds work on a stamped queue across the gap between two operations, part

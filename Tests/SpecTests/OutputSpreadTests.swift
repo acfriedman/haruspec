@@ -62,7 +62,11 @@ final class OutputSpreadTests: XCTestCase {
         let report = verdict.report()
         XCTAssertTrue(report.contains("⚠︎ discount returned the value 0 in "), report)
         XCTAssertTrue(report.contains("always returned the value 0 when it read PromoPricing."), report)
-        XCTAssertTrue(report.contains("→ vary those seams so more runs reach the other answers"), report)
+        XCTAssertTrue(
+            report.contains("→ make PromoPricing.") && report.contains("rare so more runs reach the other answers: "
+                + ".rarely(false) on its domain"),
+            report
+        )
     }
 
     func testAReplayedPlanMeasuresTheSameSpreadOverItsExploredProbes() async {
@@ -300,15 +304,15 @@ final class OutputSpreadTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func deskSpec() -> BaselinedSpec<DiscountDesk> {
+    private func deskSpec(flags: SeamDomain = .bool) -> BaselinedSpec<DiscountDesk> {
         Spec<DiscountDesk>("outputs.desk") {
             Amend("discount").varying("sku", over: .oneOf("MUG", "BEANS")).repeating(1)
         }
         .vary {
             Ordering(max: 1)
             Budget(runs: 40)
-            Seam("PromoPricing.promotionsEnabled", .bool)
-            Seam("PromoPricing.isMember", .bool)
+            Seam("PromoPricing.promotionsEnabled", flags)
+            Seam("PromoPricing.isMember", flags)
             Seam("PromoPricing.basePrice", .int(10 ... 200))
         }
         .baselined(on: makeDesk)
@@ -347,5 +351,20 @@ final class OutputSpreadTests: XCTestCase {
             TraceEvent(seq: 2, kind: .ret, label: "PromoPricing.basePrice", payload: .int(price), depth: 1, op: op),
             TraceEvent(seq: 3, kind: .ret, label: "DiscountDesk.discount", payload: .int(answer), op: op)
         ]
+    }
+}
+
+// MARK: - Following the advice
+
+extension OutputSpreadTests {
+    func testMakingTheEarlyReturnFlagsRareLetsMostRunsReachTheDiscount() async {
+        let verdict = await deskSpec(flags: SeamDomain.bool.rarely(false)).verify(candidate: makeDesk)
+        guard let discount = verdict.outputs?.operations.first(where: { $0.label == "discount" }) else {
+            return XCTFail("the verdict measures every declared op\n\(verdict.report())")
+        }
+
+        XCTAssertEqual(verdict.verdict, .equivalent, verdict.report())
+        XCTAssertFalse(discount.isStarved, discount.dominanceSentence)
+        XCTAssertLessThan(discount.dominantShare, 0.5, "two fair coins leave a quarter of runs past both guards")
     }
 }

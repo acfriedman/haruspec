@@ -103,7 +103,8 @@ enum DoubleEmitter {
         }
         // Answers are per argument tuple, so a subject asking in another order gets the same ones.
         let arguments = CompletionBlock.recordedArgumentNames(of: function)
-        if !innerBody.isEmpty, !arguments.isEmpty {
+        // A body that answers without a seam read, such as an empty collection, binds nothing.
+        if innerBody.contains("__seams"), !arguments.isEmpty {
             let pairs = arguments.map { "\"\($0)\": RuntimeValue.canonical(\($0) as Any)" }.joined(separator: ", ")
             innerBody = "let __seams = self.__seams.arguments([\(pairs)])\n" + innerBody
         }
@@ -262,7 +263,8 @@ enum DoubleEmitter {
             return "return __seams.string(\(read), default: \"\")"
         default:
             if let empty = emptyLiteral(for: bare) {
-                return "return \(empty)"
+                // Empty unless the spec declares a factory for the collection's own type.
+                return "return __seams.valueIfDeclared(\(bare).self, key: \(read)) ?? \(empty)"
             }
             // A custom type: the spec's declared factory, or nil where the signature allows it.
             return isOptional
