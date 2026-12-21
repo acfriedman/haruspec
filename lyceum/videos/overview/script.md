@@ -30,7 +30,7 @@ sources:
 
 # The one file this video explains.
 explains: "README.md"
-verified: "b2f1975473ac"
+verified: "dca0b0920f29"
 ---
 
 <!--
@@ -60,7 +60,7 @@ first scene is never narrated.
     continuous integration or pull request gate claims.
   - At a glance: the README's snippet and output were regenerated on 2026-10-11 from a live
     `verify(candidate:)` run of exactly that spec (it gained `Ordering(max: 10)`). The report card
-    shows those real lines, abridged: the stability, seams and failing-order lines are left out.
+    shows those real lines, abridged: the stability, seams, failing-order and, since a later engine change, outputs lines are left out.
   - Narration says "equivalent", "diverged", "cannot verify", "unstable" in lowercase; the screen
     uses caps. Narration never says "README" (all caps): it says "the project's front page" or
     nothing.
@@ -216,7 +216,7 @@ should cost.
 > ten", a slider "coffeeQty" sweeps 1 to 20 across the band.
 > On "diverged", the top band slides up and out and a terminal card writes on, line by line, filling
 > the frame (x 80 to 1840). Real lines from the README's At a glance output (a live
-> `verify(candidate:)` run of exactly the spec in scene 4), abridged (the stability, "seams" and
+> `verify(candidate:)` run of exactly the spec in scene 4), abridged (the stability, "seams", outputs and
 > failing-order lines are left out):
 > ```text
 > ❌ DIVERGED  promo-cart → promo-cart
